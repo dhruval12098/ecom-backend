@@ -52,6 +52,7 @@ app.use(catalogCache);
 app.use('/api/menu', require('./api/routes/menu/route'));
 app.use('/api/hero-slides', require('./api/routes/hero-slides/route'));
 app.use('/api/about-story', require('./api/routes/about-story/route'));
+app.use('/api/deleted-products', require('./api/routes/deleted-products/route'));
 app.use('/api/founders', require('./api/routes/founders/route'));
 app.use('/api/leadership', require('./api/routes/leadership/route'));
 app.use('/api/contact', require('./api/routes/contact/route'));

@@ -34,6 +34,7 @@ const SPECIAL = [
   [/\/orders\/\d+\/status$/, 'Changed status'],
   [/\/send-email$/, 'Sent email'],
   [/\/upload(-main|-gallery)?$|^\/api\/storage\/?$/, 'Uploaded picture', 'POST'],
+  [/\/deleted-products\/\d+\/restore$/, 'Restored product'],
   [/\/storage\/restore$/, 'Restored pictures']
 ];
 // Reads that use POST, and the scheduler.

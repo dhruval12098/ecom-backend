@@ -9,7 +9,7 @@ const MISSING_TABLE_CODES = ['42P01', 'PGRST205'];
 
 // Every table that can point to an image. If one cannot be read, nothing is deleted.
 const TABLES_WITH_IMAGES = [
-  'hero_slides', 'trends', 'products', 'product_images', 'product_variants', 'product_reviews',
+  'hero_slides', 'trends', 'products', 'deleted_products', 'product_images', 'product_variants', 'product_reviews',
   'categories', 'subcategories', 'special_categories', 'special_subcategories', 'special_products',
   'special_category_labels', 'founders', 'leadership_team', 'about_us_story', 'homepage_sections',
   'announcement_bar', 'docs_pages', 'contact_info', 'store_settings'

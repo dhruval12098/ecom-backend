@@ -1,4 +1,5 @@
 const { createAdminClient } = require('../supabase/config/supabaseClient');
+const { deleteWithoutProducts } = require('./deletedProductsService');
 const { slugify } = require('../utils/slugify');
 
 class SubcategoriesService {
@@ -101,15 +102,7 @@ class SubcategoriesService {
   }
 
   static async deleteSubcategory(id) {
-    const adminClient = createAdminClient();
-    const { error } = await adminClient
-      .from('subcategories')
-      .delete()
-      .eq('id', id);
-
-    if (error) {
-      throw new Error(`Database error: ${error.message}`);
-    }
+    await deleteWithoutProducts('subcategories', id);
   }
 
   static async uploadImage(fileBuffer, fileName, contentType) {

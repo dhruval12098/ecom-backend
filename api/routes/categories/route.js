@@ -135,7 +135,7 @@ router.delete('/:id', async (req, res) => {
       message: 'Category deleted successfully'
     });
   } catch (error) {
-    res.status(500).json({
+    res.status(error.status || 500).json({
       success: false,
       error: error.message || 'Internal server error',
       message: 'Failed to delete category'
