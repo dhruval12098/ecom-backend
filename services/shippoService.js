@@ -42,6 +42,7 @@ function requestShippo(path, method, body) {
         }
       });
     });
+    req.setTimeout(10000, () => req.destroy(new Error('Shippo API error: no answer in time')));
     req.on('error', reject);
     if (payload) req.write(payload);
     req.end();

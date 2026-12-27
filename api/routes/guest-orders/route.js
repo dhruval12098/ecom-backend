@@ -2,6 +2,7 @@ const express = require('express');
 const { GuestOrderOtpService } = require('../../../services/guestOrderOtpService');
 const { EmailService } = require('../../../services/emailService');
 const { OrdersService } = require('../../../services/ordersService');
+const { signGuestToken } = require('../../../middleware/auth');
 
 const router = express.Router();
 
@@ -41,6 +42,7 @@ router.post('/verify', async (req, res) => {
     res.json({
       success: true,
       data: orders || [],
+      accessToken: signGuestToken(result.email),
       message: 'Orders fetched successfully'
     });
   } catch (error) {

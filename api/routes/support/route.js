@@ -28,7 +28,13 @@ router.get('/tickets', async (req, res) => {
 // POST /api/support/tickets
 router.post('/tickets', async (req, res) => {
   try {
-    const ticket = await SupportService.createTicket(req.body || {});
+    const ticket = await SupportService.createTicket({
+      ...req.body,
+      status: 'open',
+      user_id: req.user?.id || null,
+      user_name: req.user ? req.body?.user_name : null,
+      user_email: req.user ? req.user.email : null
+    });
     res.status(201).json({
       success: true,
       data: ticket,
@@ -97,9 +103,12 @@ router.get('/tickets/:id/messages', async (req, res) => {
 // POST /api/support/tickets/:id/messages
 router.post('/tickets/:id/messages', async (req, res) => {
   try {
+    if (!req.admin && !(await SupportService.isTicketOwner(req.params.id, req.user.id))) {
+      return res.status(404).json({ success: false, error: 'Not found', message: 'Support ticket not found' });
+    }
     const message = await SupportService.createMessage({
       ticket_id: req.params.id,
-      sender_role: req.body?.sender_role,
+      sender_role: req.admin ? req.body?.sender_role || 'admin' : 'user',
       message: req.body?.message
     });
     res.status(201).json({

@@ -113,7 +113,9 @@ class ProductReviewsService {
         ? 0
         : ratings.reduce((sum, r) => sum + Number(r.rating || 0), 0) / count;
 
-    return { count, avg_rating: Math.round(avg * 10) / 10 };
+    // How many people gave 5, 4, 3, 2 and 1 stars.
+    const by_stars = Object.fromEntries([5, 4, 3, 2, 1].map((stars) => [stars, ratings.filter((r) => Math.round(Number(r.rating)) === stars).length]));
+    return { count, avg_rating: Math.round(avg * 10) / 10, by_stars };
   }
 
   static async createReview(payload) {

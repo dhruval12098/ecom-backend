@@ -1,22 +1,9 @@
 const express = require('express');
-const multer = require('multer');
+const { imageUpload } = require('../../../middleware/imageUpload');
 const { ProductsService } = require('../../../services/productsService');
 const { ProductImagesService } = require('../../../services/productImagesService');
 const { ProductVariantsService } = require('../../../services/productVariantsService');
 const router = express.Router();
-
-const storage = multer.memoryStorage();
-const upload = multer({
-  storage: storage,
-  limits: { fileSize: 5 * 1024 * 1024 },
-  fileFilter: (req, file, cb) => {
-    if (file.mimetype.startsWith('image/')) {
-      cb(null, true);
-    } else {
-      cb(new Error('Only image files are allowed!'), false);
-    }
-  }
-});
 
 // GET /api/products
 router.get('/', async (req, res) => {
@@ -33,6 +20,15 @@ router.get('/', async (req, res) => {
       error: error.message || 'Internal server error',
       message: 'Failed to fetch products'
     });
+  }
+});
+
+// GET /api/products/stock (admin)
+router.get('/stock', async (req, res) => {
+  try {
+    res.json({ success: true, data: await ProductsService.getStockOverview() });
+  } catch (error) {
+    res.status(500).json({ success: false, error: error.message, message: 'Failed to fetch stock' });
   }
 });
 
@@ -221,7 +217,7 @@ router.delete('/:id', async (req, res) => {
 });
 
 // POST /api/products/upload-main
-router.post('/upload-main', upload.single('file'), async (req, res) => {
+router.post('/upload-main', imageUpload, async (req, res) => {
   try {
     if (!req.file) {
       return res.status(400).json({
@@ -252,7 +248,7 @@ router.post('/upload-main', upload.single('file'), async (req, res) => {
 });
 
 // POST /api/products/upload-gallery
-router.post('/upload-gallery', upload.single('file'), async (req, res) => {
+router.post('/upload-gallery', imageUpload, async (req, res) => {
   try {
     if (!req.file) {
       return res.status(400).json({
@@ -319,8 +315,14 @@ router.put('/:id/images', async (req, res) => {
         message: 'ID must be a number'
       });
     }
-    const images = Array.isArray(req.body?.images) ? req.body.images : [];
-    const saved = await ProductImagesService.replaceImages(id, images);
+    if (!Array.isArray(req.body?.images)) {
+      return res.status(400).json({
+        success: false,
+        error: 'images must be a list',
+        message: 'images must be a list'
+      });
+    }
+    const saved = await ProductImagesService.replaceImages(id, req.body.images);
     res.json({
       success: true,
       data: saved,

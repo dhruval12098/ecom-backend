@@ -1,23 +1,7 @@
 const express = require('express');
-const multer = require('multer');
+const { imageUpload } = require('../../../middleware/imageUpload');
 const { LeadershipService } = require('../../../services/leadershipService');
 const router = express.Router();
-
-// Configure multer for file uploads
-const storage = multer.memoryStorage();
-const upload = multer({
-  storage: storage,
-  limits: {
-    fileSize: 5 * 1024 * 1024
-  },
-  fileFilter: (req, file, cb) => {
-    if (file.mimetype.startsWith('image/')) {
-      cb(null, true);
-    } else {
-      cb(new Error('Only image files are allowed!'), false);
-    }
-  }
-});
 
 // GET /api/leadership - Get all leaders
 router.get('/', async (req, res) => {
@@ -116,7 +100,7 @@ router.delete('/:id', async (req, res) => {
 });
 
 // POST /api/leadership/upload - Upload leader image
-router.post('/upload', upload.single('file'), async (req, res) => {
+router.post('/upload', imageUpload, async (req, res) => {
   try {
     if (!req.file) {
       return res.status(400).json({

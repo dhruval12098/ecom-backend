@@ -21,6 +21,13 @@ class SpecialCategoryLabelsService {
       throw new Error('Category and name are required');
     }
     const adminClient = createAdminClient();
+    const { data: category, error: categoryError } = await adminClient
+      .from('special_categories')
+      .select('id')
+      .eq('id', payload.categoryId)
+      .maybeSingle();
+    if (categoryError) throw new Error(`Database error: ${categoryError.message}`);
+    if (!category) throw new Error('Special category not found');
     const { data, error } = await adminClient
       .from('special_category_labels')
       .insert({

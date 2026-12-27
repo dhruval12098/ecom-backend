@@ -3,6 +3,21 @@ const { CustomerAddressesService } = require('../../../services/customerAddresse
 
 const router = express.Router();
 
+// Customers always work on their own addresses, whatever customerId they send.
+router.use((req, res, next) => {
+  if (req.admin) return next();
+  if (!req.customer) {
+    return res.status(404).json({
+      success: false,
+      error: 'Customer profile not found',
+      message: 'Customer profile not found'
+    });
+  }
+  req.query.customerId = String(req.customer.id);
+  req.body = { ...req.body, customerId: req.customer.id };
+  return next();
+});
+
 // GET /api/customer-addresses?customerId=...
 router.get('/', async (req, res) => {
   try {

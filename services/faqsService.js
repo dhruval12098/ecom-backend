@@ -41,7 +41,7 @@ class FaqsService {
       .insert({
         question: payload.question,
         answer: payload.answer,
-        is_published: payload.is_published !== undefined ? payload.is_published : true,
+        is_published: payload.is_published ?? true,
         sort_order: payload.sort_order || 0
       })
       .select()
@@ -66,7 +66,7 @@ class FaqsService {
       .update({
         question: payload.question,
         answer: payload.answer,
-        is_published: payload.is_published !== undefined ? payload.is_published : true,
+        is_published: payload.is_published ?? true,
         sort_order: payload.sort_order || 0,
         updated_at: new Date().toISOString()
       })

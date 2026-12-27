@@ -16,6 +16,18 @@ class SupportService {
     return data || [];
   }
 
+  static async isTicketOwner(ticketId, userId) {
+    const { data, error } = await createAdminClient()
+      .from('support_tickets')
+      .select('id, user_id')
+      .eq('id', ticketId)
+      .maybeSingle();
+    if (error) {
+      throw new Error(`Database error: ${error.message}`);
+    }
+    return Boolean(data?.user_id && userId && data.user_id === userId);
+  }
+
   static async createTicket(payload) {
     if (!payload.message) {
       throw new Error('Message is required');

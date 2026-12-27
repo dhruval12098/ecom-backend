@@ -1,128 +1,38 @@
 const express = require('express');
 const { OrdersService } = require('../../../services/ordersService');
+const { EmailQueueService } = require('../../../services/emailQueueService');
 const { EmailService } = require('../../../services/emailService');
+const { MonitorService } = require('../../../services/monitorService');
+const { loadCustomer } = require('../../../middleware/access');
+const { clearOldCounts } = require('../../../middleware/rateLimit');
+const { signOrderToken } = require('../../../middleware/auth');
+const { PricingService } = require('../../../services/pricingService');
+const { OrderPaymentsService } = require('../../../services/orderPaymentsService');
+const { sendError } = require('../../../utils/shopError');
 
 const router = express.Router();
-
-async function processEmailQueue({ providedKey, limitValue }) {
-  const cronKey = process.env.EMAIL_QUEUE_CRON_KEY || '';
-  if (cronKey && String(providedKey || '') !== String(cronKey)) {
-    const err = new Error('Invalid cron key');
-    err.statusCode = 401;
-    throw err;
-  }
-
-  const limit = Math.min(50, Math.max(1, Number(limitValue || 10)));
-  const nowIso = new Date().toISOString();
-  const { createAdminClient } = require('../../../supabase/config/supabaseClient');
-  const adminClient = createAdminClient();
-
-  const { data: jobs, error: jobsError } = await adminClient
-    .from('email_jobs')
-    .select('*')
-    .in('status', ['pending', 'retry'])
-    .lte('next_attempt_at', nowIso)
-    .order('id', { ascending: true })
-    .limit(limit);
-
-  if (jobsError) {
-    throw new Error(`Queue read failed: ${jobsError.message}`);
-  }
-
-  const results = [];
-  for (const job of jobs || []) {
-    const jobId = job.id;
-    try {
-      await adminClient
-        .from('email_jobs')
-        .update({ status: 'processing', updated_at: new Date().toISOString() })
-        .eq('id', jobId);
-
-      const orderData = await OrdersService.getOrderById(job.order_id, { skipExpiryCheck: true });
-      const payment = (orderData?.payments || [])[0] || null;
-      let sendResult = { sent: false, reason: 'Unknown job type' };
-      const payload = job.payload || {};
-
-      if (job.job_type === 'order_confirmation') {
-        sendResult = await EmailService.sendOrderConfirmation({
-          order: orderData,
-          items: orderData?.items || [],
-          payment,
-          includeInvoicePdf: Boolean(payload.includeInvoicePdf)
-        });
-      } else if (job.job_type === 'order_cancellation') {
-        sendResult = await EmailService.sendOrderCancellation({ order: orderData });
-      } else if (job.job_type === 'status_update') {
-        sendResult = await EmailService.sendOrderStatusUpdate({
-          order: orderData,
-          status: payload.status || orderData?.status,
-          note: payload.note || ''
-        });
-      } else if (job.job_type === 'owner_new_order' || job.job_type === 'owner') {
-        sendResult = await EmailService.sendOwnerNewOrderAlert({
-          order: orderData
-        });
-      }
-
-      if (sendResult?.sent) {
-        await adminClient
-          .from('email_jobs')
-          .update({
-            status: 'sent',
-            last_error: null,
-            updated_at: new Date().toISOString()
-          })
-          .eq('id', jobId);
-        results.push({ id: jobId, status: 'sent' });
-        continue;
-      }
-
-      const attempts = Number(job.attempts || 0) + 1;
-      const maxAttempts = 3;
-      const nextStatus = attempts >= maxAttempts ? 'failed' : 'retry';
-      const delayMinutes = attempts >= maxAttempts ? 0 : attempts * 2;
-      const nextAttemptAt = new Date(Date.now() + delayMinutes * 60 * 1000).toISOString();
-      await adminClient
-        .from('email_jobs')
-        .update({
-          status: nextStatus,
-          attempts,
-          last_error: sendResult?.reason || 'Email send skipped',
-          next_attempt_at: nextAttemptAt,
-          updated_at: new Date().toISOString()
-        })
-        .eq('id', jobId);
-      results.push({ id: jobId, status: nextStatus, reason: sendResult?.reason || 'Skipped' });
-    } catch (jobError) {
-      const attempts = Number(job.attempts || 0) + 1;
-      const maxAttempts = 3;
-      const nextStatus = attempts >= maxAttempts ? 'failed' : 'retry';
-      const delayMinutes = attempts >= maxAttempts ? 0 : attempts * 2;
-      const nextAttemptAt = new Date(Date.now() + delayMinutes * 60 * 1000).toISOString();
-      await adminClient
-        .from('email_jobs')
-        .update({
-          status: nextStatus,
-          attempts,
-          last_error: jobError?.message || String(jobError || 'Unknown queue error'),
-          next_attempt_at: nextAttemptAt,
-          updated_at: new Date().toISOString()
-        })
-        .eq('id', jobId);
-      results.push({ id: jobId, status: nextStatus, reason: jobError?.message || 'Queue error' });
-    }
-  }
-
-  return {
-    processed: results.length,
-    results
-  };
-}
 
 // GET /api/orders
 router.get('/', async (req, res) => {
   try {
-    const { status, email, phone, customerId } = req.query;
+    if (!req.admin && !req.customer) {
+      return res.json({ success: true, data: [], message: 'Orders fetched successfully' });
+    }
+    const page = Number(req.query.page);
+    if (req.admin && page) {
+      if (!Number.isInteger(page) || page < 1) return res.status(400).json({ success: false, error: 'Invalid page' });
+      const { orders, total } = await OrdersService.listPage({
+        page,
+        pageSize: Math.min(100, Math.max(1, Math.trunc(Number(req.query.pageSize)) || 10)),
+        search: String(req.query.search || '').trim().slice(0, 100),
+        status: String(req.query.status || '').trim(),
+        cashOnly: req.query.method === 'cod'
+      });
+      return res.json({ success: true, data: orders, total, message: 'Orders fetched successfully' });
+    }
+    const { status, email, phone, customerId } = req.admin
+      ? req.query
+      : { status: req.query.status, customerId: req.customer.id };
     const data = await OrdersService.listOrders({
       status,
       email,
@@ -140,6 +50,17 @@ router.get('/', async (req, res) => {
       error: error.message || 'Internal server error',
       message: 'Failed to fetch orders'
     });
+  }
+});
+
+// GET /api/orders/new-count?since=<moment>: for the number next to "Orders" in the admin menu
+router.get('/new-count', async (req, res) => {
+  const since = new Date(Number(req.query.since) || String(req.query.since || ''));
+  if (Number.isNaN(since.getTime())) return res.status(400).json({ success: false, error: 'Invalid moment' });
+  try {
+    res.json({ success: true, data: { count: await OrdersService.countSince(since.toISOString()) } });
+  } catch (error) {
+    res.status(500).json({ success: false, error: error.message, message: 'Failed to count orders' });
   }
 });
 
@@ -219,21 +140,37 @@ router.get('/:id/invoice', async (req, res) => {
   }
 });
 
+// POST /api/orders/quote
+// What this cart costs now, and everything that would stop the order.
+router.post('/quote', async (req, res) => {
+  try {
+    const { items, coupon_code: couponCode, address } = req.body || {};
+    const hasPlace = address && ['address_postal_code', 'address_city'].some((field) => String(address[field] || '').trim());
+    const data = await PricingService.quote({
+      items,
+      couponCode: String(couponCode || '').trim(),
+      address: hasPlace ? address : null
+    });
+    res.setHeader('Cache-Control', 'no-store');
+    res.json({ success: true, data });
+  } catch (error) {
+    sendError(res, error, 'Failed to work out the price');
+  }
+});
+
 // POST /api/orders
+// The browser says what to buy and where to send it. Prices, status, owner and number are decided here.
 router.post('/', async (req, res) => {
   try {
-    const data = await OrdersService.createOrder(req.body);
+    const customer = req.admin ? null : await loadCustomer(req);
+    const data = await OrderPaymentsService.placeOrder(req.body, { customerId: customer?.id });
     res.status(201).json({
       success: true,
-      data,
+      data: { ...data, access_token: signOrderToken(data.order.id) },
       message: 'Order created successfully'
     });
   } catch (error) {
-    res.status(400).json({
-      success: false,
-      error: error.message || 'Internal server error',
-      message: 'Failed to create order'
-    });
+    sendError(res, error, 'Failed to create order');
   }
 });
 
@@ -263,19 +200,34 @@ router.post('/:id/status', async (req, res) => {
       message: 'Order status updated successfully'
     });
   } catch (error) {
-    res.status(400).json({
-      success: false,
-      error: error.message || 'Internal server error',
-      message: 'Failed to update order status'
-    });
+    sendError(res, error, 'Failed to update order status');
   }
 });
+
+// One call every few minutes keeps the shop tidy. Each job runs even when another one fails.
+async function runScheduledWork({ limitValue }) {
+  const jobs = {
+    'send order emails': () => EmailQueueService.process(limitValue),
+    'release unpaid orders': () => OrderPaymentsService.expireUnpaid(),
+    'clear old request counts': clearOldCounts,
+    'clear old logs': () => MonitorService.cleanUp()
+  };
+  const names = Object.keys(jobs);
+  const results = await Promise.allSettled(names.map((name) => jobs[name]()));
+  for (const [index, { reason }] of results.entries()) {
+    if (reason) await MonitorService.reportProblem(`job ${names[index]}`, `The scheduler could not ${names[index]}`, reason.message);
+  }
+  await MonitorService.mailProblems((problems) => EmailService.sendProblems(problems))
+    .catch((error) => console.error('Could not mail the problems:', error.message));
+  const [emails, unpaid] = results;
+  if (emails.reason) throw emails.reason;
+  return { ...emails.value, expired_orders: unpaid.value?.expired ?? null };
+}
 
 // POST /api/orders/email-queue/process
 router.post('/email-queue/process', async (req, res) => {
   try {
-    const data = await processEmailQueue({
-      providedKey: req.headers['x-cron-key'] || req.query.key || '',
+    const data = await runScheduledWork({
       limitValue: req.body?.limit || req.query?.limit
     });
 
@@ -296,8 +248,7 @@ router.post('/email-queue/process', async (req, res) => {
 // GET /api/orders/email-queue/process (for browser/manual ping + Vercel cron defaults)
 router.get('/email-queue/process', async (req, res) => {
   try {
-    const data = await processEmailQueue({
-      providedKey: req.headers['x-cron-key'] || req.query.key || '',
+    const data = await runScheduledWork({
       limitValue: req.query?.limit
     });
 
@@ -373,13 +324,7 @@ router.delete('/:id', async (req, res) => {
       message: 'Order deleted successfully'
     });
   } catch (error) {
-    const msg = error.message || 'Failed to delete order';
-    const status = msg.includes('not found') ? 404 : msg.includes('COD') ? 400 : 500;
-    res.status(status).json({
-      success: false,
-      error: msg,
-      message: msg
-    });
+    sendError(res, error, 'Failed to delete order');
   }
 });
 

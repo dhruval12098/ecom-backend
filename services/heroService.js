@@ -1,5 +1,6 @@
 // Import Supabase client
 const { supabase, createAdminClient } = require('../supabase/config/supabaseClient');
+const { MediaService } = require('./mediaService');
 
 class HeroService {
   static _cache = { data: null, expiresAt: 0 };
@@ -150,37 +151,14 @@ class HeroService {
     };
   }
 
-  // Delete image from storage
-  static async deleteImage(filePath) {
-    const adminClient = createAdminClient();
-    
-    const { error } = await adminClient.storage
-      .from('ecommerce')
-      .remove([filePath]);
-
-    if (error) {
-      throw new Error(`Storage delete error: ${error.message}`);
-    }
-  }
-
   // List all images in ecommerce bucket
   static async listImages(prefix = '') {
     const adminClient = createAdminClient();
 
-    const { data, error } = await adminClient.storage
-      .from('ecommerce')
-      .list(prefix, {
-        limit: 100,
-        offset: 0,
-        sortBy: { column: 'created_at', order: 'desc' }
-      });
-
-    if (error) {
-      throw new Error(`Storage list error: ${error.message}`);
-    }
+    const files = await MediaService.listFiles(prefix);
 
     // Get public URLs for all images
-    const imagesWithUrls = (data || []).map(file => {
+    const imagesWithUrls = files.map(file => {
       const fullPath = prefix ? `${prefix}/${file.name}` : file.name;
       const { data: { publicUrl } } = adminClient.storage
         .from('ecommerce')
@@ -194,17 +172,6 @@ class HeroService {
     });
 
     return imagesWithUrls;
-  }
-
-  static async deleteImages(paths) {
-    if (!Array.isArray(paths) || paths.length === 0) return;
-    const adminClient = createAdminClient();
-    const { error } = await adminClient.storage
-      .from('ecommerce')
-      .remove(paths);
-    if (error) {
-      throw new Error(`Storage delete error: ${error.message}`);
-    }
   }
 }
 

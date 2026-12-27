@@ -14,7 +14,9 @@ function isValidEmail(email) {
 }
 
 function getSecret() {
-  return process.env.GUEST_ORDER_OTP_SECRET || 'guest-order-otp';
+  const secret = process.env.GUEST_ORDER_OTP_SECRET || process.env.JWT_SECRET;
+  if (!secret) throw new Error('Verification is not configured');
+  return secret;
 }
 
 function hashCode(email, code) {
@@ -83,6 +85,10 @@ class GuestOrderOtpService {
       throw new Error('Verification code not found');
     }
 
+    if (data.used_at) {
+      throw new Error('This code was already used. Please request a new one');
+    }
+
     const maxAttempts = Number(process.env.GUEST_ORDER_OTP_MAX_ATTEMPTS || DEFAULT_MAX_ATTEMPTS);
     if (Number(data.attempts || 0) >= maxAttempts) {
       throw new Error('Verification attempts exceeded');
@@ -96,16 +102,23 @@ class GuestOrderOtpService {
 
     const candidate = hashCode(normalized, code);
     const isMatch = String(candidate) === String(data.code_hash);
+    const attempts = Number(data.attempts || 0);
 
-    await adminClient
+    // Only one request can move the counter on, so parallel guesses or reuse do not get through.
+    const { data: claimed, error: claimError } = await adminClient
       .from('guest_order_otps')
       .update({
-        attempts: Number(data.attempts || 0) + 1,
-        used_at: isMatch ? new Date().toISOString() : data.used_at
+        attempts: attempts + 1,
+        used_at: isMatch ? new Date().toISOString() : null
       })
-      .eq('id', data.id);
+      .eq('id', data.id)
+      .eq('attempts', attempts)
+      .select('id');
 
-    if (!isMatch) {
+    if (claimError) {
+      throw new Error(`Database error: ${claimError.message}`);
+    }
+    if (!isMatch || !claimed?.length) {
       throw new Error('Invalid verification code');
     }
 

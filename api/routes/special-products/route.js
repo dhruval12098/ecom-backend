@@ -1,22 +1,7 @@
 const express = require('express');
-const multer = require('multer');
+const { imageUpload } = require('../../../middleware/imageUpload');
 const { SpecialProductsService } = require('../../../services/specialProductsService');
 const router = express.Router();
-
-const storage = multer.memoryStorage();
-const upload = multer({
-  storage,
-  limits: {
-    fileSize: 5 * 1024 * 1024
-  },
-  fileFilter: (req, file, cb) => {
-    if (file.mimetype.startsWith('image/')) {
-      cb(null, true);
-    } else {
-      cb(new Error('Only image files are allowed!'), false);
-    }
-  }
-});
 
 // GET /api/special-products
 router.get('/', async (req, res) => {
@@ -62,7 +47,7 @@ router.post('/', async (req, res) => {
 });
 
 // POST /api/special-products/upload-main
-router.post('/upload-main', upload.single('file'), async (req, res) => {
+router.post('/upload-main', imageUpload, async (req, res) => {
   try {
     if (!req.file) {
       return res.status(400).json({

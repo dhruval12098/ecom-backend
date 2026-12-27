@@ -4,9 +4,11 @@ const { EmailService } = require('../../../services/emailService');
 const router = express.Router();
 
 // GET /api/settings
-router.get('/', async (_req, res) => {
+router.get('/', async (req, res) => {
   try {
-    const settings = await SettingsService.getSettings();
+    const settings = req.admin?.role === 'owner'
+      ? await SettingsService.getAdminSettings()
+      : await SettingsService.getPublicSettings();
     res.json({
       success: true,
       data: settings,
@@ -28,7 +30,7 @@ router.put('/', async (req, res) => {
     const updated = await SettingsService.updateSettings(payload);
     res.json({
       success: true,
-      data: updated,
+      data: SettingsService.hidePassword(updated),
       message: 'Settings updated successfully'
     });
   } catch (error) {

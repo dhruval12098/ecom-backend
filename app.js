@@ -4,11 +4,31 @@ dotenv.config();
 const express = require('express');
 const cors = require('cors');
 const path = require('path');
+const { createAdminClient } = require('./supabase/config/supabaseClient');
+const { accessControl } = require('./middleware/access');
+const { replies } = require('./middleware/replies');
+const { rateLimit } = require('./middleware/rateLimit');
+const { catalogCache } = require('./middleware/catalogCache');
 
 const app = express();
 
 // Middleware
-app.use(cors());
+app.disable('x-powered-by');
+
+// ALLOWED_ORIGINS: the addresses of the shop and the admin, separated by commas.
+const origins = String(process.env.ALLOWED_ORIGINS || '').split(',').map((origin) => origin.trim().replace(/\/+$/, '')).filter(Boolean);
+if (!origins.length && process.env.VERCEL) console.warn('ALLOWED_ORIGINS is not set, so any website may call this backend.');
+app.use(cors({ origin: origins.length ? origins : true, maxAge: 86400 }));
+app.use((req, res, next) => {
+  res.set({
+    'X-Content-Type-Options': 'nosniff',
+    'X-Frame-Options': 'DENY',
+    'Referrer-Policy': 'no-referrer',
+    'Strict-Transport-Security': 'max-age=31536000; includeSubDomains',
+    'Content-Security-Policy': "default-src 'none'; frame-ancestors 'none'"
+  });
+  next();
+});
 app.use(express.json({
   verify: (req, res, buf) => {
     if (buf && buf.length) {
@@ -21,7 +41,15 @@ app.use(express.urlencoded({ extended: true }));
 // Serve static files from public directory if needed
 app.use('/public', express.static(path.join(__dirname, 'public')));
 
+app.use(replies);
+
+// Every API route is closed unless middleware/accessPolicy.js opens it.
+app.use(accessControl);
+app.use(rateLimit);
+app.use(catalogCache);
+
 // API Routes
+app.use('/api/menu', require('./api/routes/menu/route'));
 app.use('/api/hero-slides', require('./api/routes/hero-slides/route'));
 app.use('/api/about-story', require('./api/routes/about-story/route'));
 app.use('/api/founders', require('./api/routes/founders/route'));
@@ -56,15 +84,19 @@ app.use('/api/support', require('./api/routes/support/route'));
 app.use('/api/settings', require('./api/routes/settings/route'));
 app.use('/api/announcement-bar', require('./api/routes/announcement-bar/route'));
 app.use('/api/admin-auth', require('./api/routes/admin-auth/route'));
+app.use('/api/admin-users', require('./api/routes/admin-users/route'));
+app.use('/api/monitor', require('./api/routes/monitor/route'));
 app.use('/api/worldline', require('./api/routes/worldline/route'));
 app.use('/api/shippo', require('./api/routes/shippo/route'));
 app.use('/api/docs', require('./api/routes/docs/route'));
 
-// Health check endpoint
-app.get('/api/health', (req, res) => {
-  res.json({
-    status: 'OK',
-    message: 'E-commerce Backend API is running',
+// Uptime checks call this. It only answers OK when the database answers too.
+app.get('/api/health', async (req, res) => {
+  const { error } = await createAdminClient().from('store_settings').select('id').limit(1);
+  if (error) console.error('Health check:', error.message);
+  res.status(error ? 503 : 200).json({
+    status: error ? 'DATABASE_DOWN' : 'OK',
+    message: error ? 'The database does not answer' : 'E-commerce Backend API is running',
     timestamp: new Date().toISOString()
   });
 });
@@ -79,12 +111,14 @@ app.use('*', (req, res) => {
 
 // Error handler
 app.use((err, req, res, next) => {
+  // A request that could not be read, for example broken JSON, is the caller's mistake.
+  if (err.status >= 400 && err.status < 500) {
+    const error = err.status === 413 ? 'This is too large to send.' : 'The request could not be read.';
+    return res.status(err.status).json({ success: false, error, message: error });
+  }
   console.error(err.stack);
-  res.status(500).json({
-    success: false,
-    message: 'Something went wrong!',
-    error: process.env.NODE_ENV === 'development' ? err.message : 'Internal server error'
-  });
+  res.locals.reason = err.message;
+  return res.status(500).json({ success: false, error: 'Internal server error', message: 'Something went wrong!' });
 });
 
 module.exports = app;

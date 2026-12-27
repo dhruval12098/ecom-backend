@@ -1,4 +1,5 @@
 const { createAdminClient } = require('../supabase/config/supabaseClient');
+const { escapeLike } = require('../utils/escapeLike');
 
 class CouponsService {
   static async getAllCoupons() {
@@ -13,6 +14,23 @@ class CouponsService {
     }
 
     return data || [];
+  }
+
+  static async findByCode(value) {
+    const code = String(value || '').trim();
+    if (!code || code.length > 64) return null;
+    // Escape LIKE wildcards, otherwise "%" would match any coupon.
+    const { data, error } = await createAdminClient()
+      .from('coupons')
+      .select('id, code, discount_type, discount_value, expiry_date, usage_limit, used_count, status')
+      .ilike('code', escapeLike(code))
+      .limit(1)
+      .maybeSingle();
+
+    if (error) {
+      throw new Error(`Database error: ${error.message}`);
+    }
+    return data || null;
   }
 
   static async getCouponById(id) {

@@ -20,6 +20,23 @@ router.get('/', async (req, res) => {
   }
 });
 
+// POST /api/coupons/validate - look up one code without exposing the full list
+router.post('/validate', async (req, res) => {
+  try {
+    const data = await CouponsService.findByCode(req.body?.code);
+    if (!data) {
+      return res.status(404).json({ success: false, error: 'Coupon not found', message: 'Coupon not found' });
+    }
+    res.json({ success: true, data, message: 'Coupon found' });
+  } catch (error) {
+    res.status(500).json({
+      success: false,
+      error: 'Internal server error',
+      message: 'Failed to check coupon'
+    });
+  }
+});
+
 // GET /api/coupons/:id
 router.get('/:id', async (req, res) => {
   try {

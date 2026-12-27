@@ -1,6 +1,13 @@
 const { createAdminClient } = require('../supabase/config/supabaseClient');
 
 class ProductsService {
+  /** Stock, promised stock and choices of every product, for the inventory page. */
+  static async getStockOverview() {
+    const { data, error } = await createAdminClient().rpc('stock_overview');
+    if (error) throw new Error(`Database error: ${error.message}`);
+    return data;
+  }
+
   static async getAllProducts() {
     const adminClient = createAdminClient();
     const { data, error } = await adminClient

@@ -1,4 +1,5 @@
 const express = require('express');
+const { forgetCustomerLogin } = require('../../../middleware/auth');
 const { CustomersService } = require('../../../services/customersService');
 
 const router = express.Router();
@@ -24,7 +25,7 @@ router.get('/', async (req, res) => {
 // GET /api/customers/profile?authUserId=...
 router.get('/profile', async (req, res) => {
   try {
-    const { authUserId } = req.query;
+    const authUserId = req.admin ? req.query.authUserId : req.user.id;
     if (!authUserId) {
       return res.status(400).json({
         success: false,
@@ -50,7 +51,9 @@ router.get('/profile', async (req, res) => {
 // POST /api/customers
 router.post('/', async (req, res) => {
   try {
-    const data = await CustomersService.upsertCustomer(req.body || {});
+    const data = req.admin
+      ? await CustomersService.upsertCustomer(req.body || {})
+      : await CustomersService.saveOwnProfile(req.user, req.body || {});
     res.status(201).json({
       success: true,
       data,
@@ -62,6 +65,29 @@ router.post('/', async (req, res) => {
       error: error.message || 'Internal server error',
       message: 'Failed to save customer'
     });
+  }
+});
+
+// GET /api/customers/me/data - a copy of everything the shop keeps about the customer
+router.get('/me/data', async (req, res) => {
+  try {
+    const data = req.customer ? await CustomersService.exportOwnData(req.customer) : { profile: null };
+    res.setHeader('Cache-Control', 'no-store');
+    res.json({ success: true, data });
+  } catch (error) {
+    res.status(500).json({ success: false, error: error.message, message: 'Failed to collect your data' });
+  }
+});
+
+// DELETE /api/customers/me
+router.delete('/me', async (req, res) => {
+  if (!req.user) return res.status(403).json({ success: false, error: 'Only customers can delete their own account' });
+  try {
+    await CustomersService.deleteOwnAccount(req.user, req.customer);
+    forgetCustomerLogin(req.user.id);
+    return res.json({ success: true, message: 'Account deleted' });
+  } catch (error) {
+    return res.status(500).json({ success: false, error: error.message, message: 'Failed to delete your account' });
   }
 });
 

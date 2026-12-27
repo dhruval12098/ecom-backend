@@ -50,43 +50,35 @@ class ProductImagesService {
     return data;
   }
 
-  static async replaceImages(productId, imageUrls = []) {
+  // Adds and reorders first, and removes old rows last, so a failure never empties the gallery.
+  static async replaceImages(productId, imageUrls) {
     const adminClient = createAdminClient();
-    const normalized = Array.isArray(imageUrls)
-      ? imageUrls.map((url) => String(url || '').trim()).filter(Boolean)
-      : [];
+    const check = ({ error }) => {
+      if (error) throw new Error(`Database error: ${error.message}`);
+    };
+    const urls = imageUrls.map((url) => String(url || '').trim()).filter(Boolean);
+    const unmatched = await ProductImagesService.getImagesByProduct(productId);
+    const added = [];
+    const reordered = [];
 
-    const { error: deleteError } = await adminClient
-      .from('product_images')
-      .delete()
-      .eq('product_id', productId);
+    urls.forEach((url, index) => {
+      const at = unmatched.findIndex((row) => row.image_url === url);
+      if (at === -1) {
+        added.push({ product_id: productId, image_url: url, sort_order: index });
+        return;
+      }
+      const [row] = unmatched.splice(at, 1);
+      if (row.sort_order !== index) reordered.push({ id: row.id, sort_order: index });
+    });
 
-    if (deleteError) {
-      throw new Error(`Database error: ${deleteError.message}`);
+    if (added.length) check(await adminClient.from('product_images').insert(added));
+    for (const { id, sort_order } of reordered) {
+      check(await adminClient.from('product_images').update({ sort_order }).eq('id', id));
     }
-
-    if (normalized.length === 0) {
-      return [];
+    if (unmatched.length) {
+      check(await adminClient.from('product_images').delete().in('id', unmatched.map((row) => row.id)));
     }
-
-    const rows = normalized.map((url, index) => ({
-      product_id: productId,
-      image_url: url,
-      sort_order: index
-    }));
-
-    const { data, error } = await adminClient
-      .from('product_images')
-      .insert(rows)
-      .select('*')
-      .order('sort_order', { ascending: true })
-      .order('id', { ascending: true });
-
-    if (error) {
-      throw new Error(`Database error: ${error.message}`);
-    }
-
-    return data || [];
+    return ProductImagesService.getImagesByProduct(productId);
   }
 
   static async deleteImage(id) {

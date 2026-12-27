@@ -241,6 +241,8 @@ function createInvoiceDocument({ React, renderer, order, items, payment, setting
             React.createElement(Text, { style: reactPdfStyles.sectionTitle }, 'Bill To'),
             React.createElement(View, { style: reactPdfStyles.sectionRule }),
             React.createElement(Text, { style: reactPdfStyles.strong }, customerName),
+            order?.company_name ? React.createElement(Text, { style: reactPdfStyles.muted }, order.company_name) : null,
+            order?.vat_number ? React.createElement(Text, { style: reactPdfStyles.muted }, `VAT ${order.vat_number}`) : null,
             customerEmail ? React.createElement(Text, { style: reactPdfStyles.muted }, customerEmail) : null,
             customerPhone ? React.createElement(Text, { style: reactPdfStyles.muted }, customerPhone) : null,
             addressLines.length

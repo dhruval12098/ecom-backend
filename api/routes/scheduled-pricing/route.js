@@ -67,6 +67,15 @@ router.get('/active', async (req, res) => {
   }
 });
 
+// GET /api/scheduled-pricing/active-all - every plan that runs now, so the shop needs one request instead of one per product
+router.get('/active-all', async (req, res) => {
+  try {
+    res.json({ success: true, data: await ScheduledPricingService.getActiveSchedules() });
+  } catch (error) {
+    res.status(500).json({ success: false, error: error.message, message: 'Failed to fetch active schedules' });
+  }
+});
+
 // GET /api/scheduled-pricing
 router.get('/', async (req, res) => {
   try {

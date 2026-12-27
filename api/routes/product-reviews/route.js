@@ -3,6 +3,9 @@ const { ProductReviewsService } = require('../../../services/productReviewsServi
 
 const router = express.Router();
 
+const hideEmails = (req, reviews) =>
+  req.admin ? reviews : (reviews || []).map(({ reviewer_email, ...review }) => review);
+
 // GET /api/product-reviews?productId=...&published=true&limit=...&offset=...
 router.get('/', async (req, res) => {
   try {
@@ -14,7 +17,7 @@ router.get('/', async (req, res) => {
         message: 'productId is required'
       });
     }
-    const publishedOnly = String(req.query.published || 'true').toLowerCase() !== 'false';
+    const publishedOnly = !req.admin || String(req.query.published || 'true').toLowerCase() !== 'false';
     const limit = req.query.limit ? Number(req.query.limit) : 50;
     const offset = req.query.offset ? Number(req.query.offset) : 0;
 
@@ -26,7 +29,7 @@ router.get('/', async (req, res) => {
     const summary = await ProductReviewsService.getSummary(productId);
     res.json({
       success: true,
-      data: { reviews, summary },
+      data: { reviews: hideEmails(req, reviews), summary },
       message: 'Reviews fetched successfully'
     });
   } catch (error) {
@@ -68,7 +71,7 @@ router.get('/public', async (req, res) => {
     const summary = await ProductReviewsService.getGlobalSummary();
     res.json({
       success: true,
-      data: { reviews, summary },
+      data: { reviews: hideEmails(req, reviews), summary },
       message: 'Reviews fetched successfully'
     });
   } catch (error) {
@@ -83,7 +86,11 @@ router.get('/public', async (req, res) => {
 // POST /api/product-reviews
 router.post('/', async (req, res) => {
   try {
-    const data = await ProductReviewsService.createReview(req.body || {});
+    const data = await ProductReviewsService.createReview({
+      ...req.body,
+      order_id: req.orderAccess?.orderId ?? req.body?.order_id,
+      auth_user_id: req.admin || req.orderAccess?.via === 'customer' ? req.user?.id || null : null
+    });
     res.status(201).json({
       success: true,
       data,

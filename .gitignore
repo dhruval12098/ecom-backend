@@ -11,3 +11,4 @@ coverage/
 dist/
 build/
 .DS_Store
+supabase/.temp/

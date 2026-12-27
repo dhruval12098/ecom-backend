@@ -8,6 +8,22 @@ function getEnv(name, fallback = undefined) {
   throw new Error(`Missing required env var: ${name}`);
 }
 
+const currencyCode = () => process.env.WORLDLINE_CURRENCY_CODE || 'EUR';
+
+// The SDK waits forever by itself. A refund without an answer is handled as "unknown", never as "refused".
+const TIMEOUT_MS = 25 * 1000;
+async function ask(request) {
+  let timer;
+  const tooLate = new Promise((_, reject) => {
+    timer = setTimeout(() => reject(new Error('Worldline gave no answer in time')), TIMEOUT_MS);
+  });
+  try {
+    return onlinePaymentsSdk.assertSuccess(await Promise.race([request, tooLate])).body;
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
 let sdkClient = null;
 function getSdkClient() {
   if (sdkClient) return sdkClient;
@@ -34,102 +50,71 @@ function getSdkClient() {
   return sdkClient;
 }
 
-function toMinorUnits(amount) {
-  const numeric = Number(amount || 0);
-  if (!Number.isFinite(numeric)) return 0;
-  return Math.round(numeric * 100);
+// https://docs.direct.worldline-solutions.com/en/integration/api-developer-guide/statuses
+const STATUS_BY_CODE = {
+  1: 'failed', 2: 'failed', 57: 'failed', 59: 'failed', 6: 'failed', 93: 'failed',
+  5: 'paid', 9: 'paid', 95: 'paid',
+  7: 'refunded', 8: 'refunded', 85: 'refunded',
+  81: 'refund_pending', 82: 'refund_pending',
+  83: 'refund_failed'
+};
+const STATUS_BY_NAME = {
+  CANCELLED: 'failed', REJECTED: 'failed', REJECTED_CAPTURE: 'failed', CANCELLED_BY_CONSUMER: 'failed',
+  PENDING_CAPTURE: 'paid', CAPTURED: 'paid', PAID: 'paid', COMPLETED: 'paid',
+  REFUNDED: 'refunded', REFUND_REQUESTED: 'refund_pending', REJECTED_REFUND: 'refund_failed'
+};
+
+// Anything we do not know stays "pending": no goods are sent and no order is cancelled on a guess.
+function readStatus(entry) {
+  return (
+    STATUS_BY_CODE[entry?.statusOutput?.statusCode] ||
+    (entry?.statusOutput?.statusCode ? 'pending' : STATUS_BY_NAME[String(entry?.status || '').toUpperCase()]) ||
+    'pending'
+  );
 }
 
-function normalizePaymentStatus(rawStatus) {
-  const value = String(rawStatus || '').toLowerCase();
-  if (!value) return 'pending';
-  if (value.includes('refund')) {
-    if (value.includes('pending')) return 'refund_pending';
-    return 'refunded';
-  }
-  if (value === '8') return 'refunded';
-  if (value === '81') return 'refund_pending';
-  if (
-    value.includes('paid') ||
-    value.includes('captured') ||
-    value.includes('authorized') ||
-    value.includes('authorised') ||
-    value === '5' ||
-    value === '9'
-  ) {
-    return 'paid';
-  }
-  if (value.includes('cancel') || value.includes('refused') || value.includes('rejected') || value.includes('failed')) return 'failed';
-  if (value.includes('pending') || value.includes('created')) return 'pending';
-  return value;
-}
-
-async function createHostedCheckout({ order, customer, amount, currency, returnUrl }) {
+async function createHostedCheckout({ orderId, amountCents, returnUrl, sessionMinutes }) {
   const merchantId = getEnv('WORLDLINE_PSPID');
-  const defaultCurrency = process.env.WORLDLINE_CURRENCY_CODE || 'INR';
   const body = {
     order: {
-      amountOfMoney: {
-        amount: toMinorUnits(amount),
-        currencyCode: currency || defaultCurrency
-      },
-      references: {
-        merchantReference: String(order.id || order.order_code || order.order_number || '')
-      }
+      amountOfMoney: { amount: amountCents, currencyCode: currencyCode() },
+      references: { merchantReference: String(orderId) }
     },
-    hostedCheckoutSpecificInput: {
-      returnUrl
-    },
+    hostedCheckoutSpecificInput: { returnUrl, sessionTimeout: sessionMinutes },
     cardPaymentMethodSpecificInput: { authorizationMode: 'SALE' }
   };
-
-  if (customer) {
-    body.order.customer = customer;
-  }
-
   const client = getSdkClient();
-  const response = await client.hostedCheckout.createHostedCheckout(merchantId, body);
-  const success = onlinePaymentsSdk.assertSuccess(response);
-  return success.body;
+  return ask(client.hostedCheckout.createHostedCheckout(merchantId, body));
 }
 
 async function getHostedCheckout(hostedCheckoutId) {
   const merchantId = getEnv('WORLDLINE_PSPID');
   const client = getSdkClient();
-  const response = await client.hostedCheckout.getHostedCheckout(merchantId, String(hostedCheckoutId));
-  const success = onlinePaymentsSdk.assertSuccess(response);
-  return success.body;
+  return ask(client.hostedCheckout.getHostedCheckout(merchantId, String(hostedCheckoutId)));
 }
 
 async function getPayment(paymentId) {
   const merchantId = getEnv('WORLDLINE_PSPID');
   const client = getSdkClient();
-  const response = await client.payments.getPayment(merchantId, String(paymentId));
-  const success = onlinePaymentsSdk.assertSuccess(response);
-  return success.body;
+  return ask(client.payments.getPayment(merchantId, String(paymentId)));
 }
 
 async function getRefunds(paymentId) {
   const merchantId = getEnv('WORLDLINE_PSPID');
   const client = getSdkClient();
-  const response = await client.refunds.getRefunds(merchantId, String(paymentId));
-  const success = onlinePaymentsSdk.assertSuccess(response);
-  return success.body;
+  return ask(client.refunds.getRefunds(merchantId, String(paymentId)));
 }
 
-async function refundPayment({ paymentId, amount, currencyCode, reason }) {
+async function refundPayment({ paymentId, amountCents, idempotenceKey }) {
   const merchantId = getEnv('WORLDLINE_PSPID');
   const client = getSdkClient();
   const body = {
-    amountOfMoney: {
-      amount,
-      currencyCode
-    },
-    ...(reason ? { reason } : {})
+    amountOfMoney: { amount: amountCents, currencyCode: currencyCode() },
+    reason: 'Customer refund'
   };
-  const response = await client.payments.refundPayment(merchantId, String(paymentId), body);
-  const success = onlinePaymentsSdk.assertSuccess(response);
-  return success.body;
+  return ask(client.payments.refundPayment(merchantId, String(paymentId), body, {
+    idempotence: { key: idempotenceKey }
+  }));
 }
 
 function verifyWebhookSignature({ rawBody, signature, secret }) {
@@ -147,6 +132,7 @@ module.exports = {
   getPayment,
   getRefunds,
   refundPayment,
-  normalizePaymentStatus,
+  currencyCode,
+  readStatus,
   verifyWebhookSignature
 };

@@ -1,4 +1,5 @@
 const { createAdminClient } = require('../supabase/config/supabaseClient');
+const { readByIds } = require('../utils/readByIds');
 
 class PaymentsService {
   static async listPayments(filters = {}) {
@@ -11,7 +12,10 @@ class PaymentsService {
     if (error) {
       throw new Error(`Database error: ${error.message}`);
     }
-    return data || [];
+    const orders = await readByIds((data || []).map((payment) => payment.order_id), (ids) =>
+      adminClient.from('orders').select('id, customer_name').in('id', ids));
+    const names = new Map(orders.map((order) => [order.id, order.customer_name]));
+    return (data || []).map((payment) => ({ ...payment, customer_name: names.get(payment.order_id) || null }));
   }
 
   static async markCodOrderPaid(orderId) {
@@ -47,6 +51,7 @@ class PaymentsService {
     }
 
     const currentStatus = String(payment.status || '').trim().toLowerCase();
+    if (currentStatus === 'cancelled') throw new Error('This order is cancelled');
     if (currentStatus === 'paid') {
       return {
         ...payment,
@@ -60,12 +65,16 @@ class PaymentsService {
         status: 'paid'
       })
       .eq('id', payment.id)
+      .neq('status', 'paid')
       .select('*')
-      .single();
+      .maybeSingle();
 
     if (updateError) {
       throw new Error(`Database error: ${updateError.message}`);
     }
+
+    // Someone else pressed the button a moment earlier.
+    if (!updated) return { ...payment, status: 'paid', already_paid: true };
 
     return {
       ...updated,

@@ -32,6 +32,21 @@ class ScheduledPricingService {
 
     return (data && data.length > 0) ? data[0] : null;
   }
+
+  /** Newest first, so the first match for a product is the one that counts. */
+  static async getActiveSchedules() {
+    const now = new Date().toISOString();
+    const { data, error } = await createAdminClient()
+      .from('scheduled_pricing')
+      .select('id, product_type, product_id, special_product_id, variant_id, normal_price, scheduled_price, discount_percent, schedule_type, start_at, end_at')
+      .eq('status', 'active')
+      .lte('start_at', now)
+      .gte('end_at', now)
+      .order('start_at', { ascending: false });
+    if (error) throw new Error(`Database error: ${error.message}`);
+    return data || [];
+  }
+
   static async getAllSchedules() {
     const adminClient = createAdminClient();
     const { data, error } = await adminClient
