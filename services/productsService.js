@@ -1,6 +1,74 @@
 const { createAdminClient } = require('../supabase/config/supabaseClient');
+const { readAll } = require('../utils/readAll');
+
+/** A field the form does not send keeps its value. An empty one is cleared. */
+const keepOr = (value) => (value === undefined ? undefined : value || null);
 
 class ProductsService {
+  /** What the product list of the admin shows, without descriptions and pictures of every product. */
+  static async getProductList() {
+    const client = createAdminClient();
+    const [products, variants] = await Promise.all([
+      readAll(() => client.from('products').select('id, name, sku, price, subcategory_id, status, stock_quantity, low_stock_level, shipping_method, image_url')),
+      readAll(() => client.from('product_variants').select('id, product_id, stock_quantity'))
+    ]);
+    const choices = new Map();
+    for (const { product_id: id, stock_quantity: stock } of variants) {
+      const known = choices.get(id) || { count: 0, stock: 0 };
+      choices.set(id, { count: known.count + 1, stock: known.stock + Number(stock || 0) });
+    }
+    return products.map(({ stock_quantity: own, ...product }) => ({
+      ...product,
+      stock: choices.get(product.id)?.stock ?? Number(own || 0),
+      variants: choices.get(product.id)?.count || 0
+    }));
+  }
+
+  /** Publishes products or makes them drafts. A product without a price is not published. */
+  static async setStatus(ids, status) {
+    const wanted = [...new Set((Array.isArray(ids) ? ids : []).map(Number))];
+    if (!wanted.length || wanted.length > 200 || !wanted.every((id) => Number.isInteger(id) && id > 0)) throw new Error('Choose between 1 and 200 products');
+    if (!['active', 'inactive'].includes(status)) throw new Error('Status must be active or inactive');
+
+    const client = createAdminClient();
+    const { data: found, error } = await client.from('products').select('id, name, price, subcategory_id').in('id', wanted);
+    if (error) throw new Error(`Database error: ${error.message}`);
+    const isReady = (product) => status === 'inactive' || Number(product.price) > 0;
+    const ready = found.filter(isReady);
+    if (ready.length) {
+      const { error: failed } = await client.from('products').update({ status, updated_at: new Date().toISOString() }).in('id', ready.map(({ id }) => id));
+      if (failed) throw new Error(`Database error: ${failed.message}`);
+    }
+
+    // A published product in a hidden category is still not in the shop, so the admin is told.
+    let hiddenCategories = [];
+    if (status === 'active' && ready.length) {
+      const [{ data: subs, error: subError }, { data: categories, error: categoryError }] = await Promise.all([
+        client.from('subcategories').select('id, category_id'),
+        client.from('categories').select('id, name, status')
+      ]);
+      if (subError || categoryError) throw new Error(`Database error: ${(subError || categoryError).message}`);
+      const used = new Set(ready.map((product) => subs.find(({ id }) => id === product.subcategory_id)?.category_id));
+      hiddenCategories = categories.filter((category) => used.has(category.id) && String(category.status).toLowerCase() !== 'active').map(({ name }) => name);
+    }
+    return { changed: ready.map(({ id }) => id), withoutPrice: found.filter((product) => !isReady(product)).map(({ id, name }) => ({ id, name })), hiddenCategories };
+  }
+
+  /** Gives several products the same stock. Of a product with variants, every variant gets it. */
+  static async setStock(ids, stock) {
+    const wanted = [...new Set((Array.isArray(ids) ? ids : []).map(Number))];
+    if (!wanted.length || wanted.length > 200 || !wanted.every((id) => Number.isInteger(id) && id > 0)) throw new Error('Choose between 1 and 200 products');
+    if (!Number.isInteger(stock) || stock < 0 || stock > 100000) throw new Error('Stock must be a whole number from 0 to 100000');
+
+    const client = createAdminClient();
+    const { error } = await client.from('product_variants').update({ stock_quantity: stock }).in('product_id', wanted);
+    if (error) throw new Error(`Database error: ${error.message}`);
+    const { data, error: failed } = await client.from('products')
+      .update({ stock_quantity: stock, in_stock: stock > 0, updated_at: new Date().toISOString() }).in('id', wanted).select('id');
+    if (failed) throw new Error(`Database error: ${failed.message}`);
+    return { changed: data.map(({ id }) => id) };
+  }
+
   /** Stock, promised stock and choices of every product, for the inventory page. */
   static async getStockOverview() {
     const { data, error } = await createAdminClient().rpc('stock_overview');
@@ -221,8 +289,8 @@ class ProductsService {
         image_url: productData.imageUrl || null,
         discount_percentage: productData.discountPercentage || null,
         discount_color: productData.discountColor || null,
-        rating: productData.rating || null,
-        reviews: productData.reviews || null,
+        rating: keepOr(productData.rating),
+        reviews: keepOr(productData.reviews),
         in_stock: productData.inStock !== undefined ? productData.inStock : true,
         stock_quantity: productData.stockQuantity || 0,
         sku: productData.sku || null,
@@ -230,8 +298,8 @@ class ProductsService {
         shipping_method: productData.shippingMethod || null,
         main_variant_id: productData.mainVariantId || null,
         status: productData.status || 'active',
-        weight: productData.weight || null,
-        origin: productData.origin || null,
+        weight: keepOr(productData.weight),
+        origin: keepOr(productData.origin),
         updated_at: new Date().toISOString()
       })
       .eq('id', id)

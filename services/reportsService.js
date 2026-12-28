@@ -1,4 +1,5 @@
 const { createAdminClient } = require('../supabase/config/supabaseClient');
+const { readAll } = require('../utils/readAll');
 const { readByIds } = require('../utils/readByIds');
 const { startOfShopDay } = require('../utils/shopDay');
 const { SettingsService } = require('./settingsService');
@@ -47,7 +48,21 @@ class ReportsService {
     const since = new Date();
     since.setUTCMonth(since.getUTCMonth() - 1, 1);
     since.setUTCHours(-24, 0, 0, 0); // a day extra, whatever the clock of the browser says
-    return rowsOf(createAdminClient().rpc('dashboard_overview', { p_since: since.toISOString() }));
+    const db = createAdminClient();
+    const [overview, orders] = await Promise.all([
+      rowsOf(db.rpc('dashboard_overview', { p_since: since.toISOString() })),
+      readAll(() => db.from('orders').select('id, created_at, status, total_amount, customer_id, customer_email, customer_phone, customer_name').gte('created_at', since.toISOString()))
+    ]);
+    // With the status, so a cancelled order is not counted as money that came in.
+    return {
+      best_sellers: overview.best_sellers,
+      orders: orders.map((order) => ({
+        created_at: order.created_at,
+        status: order.status,
+        total_amount: order.total_amount,
+        customer: String(order.customer_id || order.customer_email || order.customer_phone || order.customer_name || '')
+      }))
+    };
   }
 }
 

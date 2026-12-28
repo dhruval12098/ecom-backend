@@ -2,6 +2,15 @@ const express = require('express');
 const { ProductsService } = require('../../../services/productsService');
 const router = express.Router();
 
+// POST /api/inventory/bulk
+router.post('/bulk', async (req, res) => {
+  try {
+    res.json({ success: true, data: await ProductsService.setStock(req.body?.ids, req.body?.stock) });
+  } catch (error) {
+    res.status(400).json({ success: false, error: error.message, message: 'Failed to change the stock' });
+  }
+});
+
 // PUT /api/inventory/:id
 router.put('/:id', async (req, res) => {
   try {

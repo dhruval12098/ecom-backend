@@ -24,6 +24,15 @@ const buildCategoriesVersion = (categories) => {
   return `h:${hash}`;
 };
 
+// GET /api/categories/tree (admin)
+router.get('/tree', async (req, res) => {
+  try {
+    res.json({ success: true, data: await CatalogService.getTree() });
+  } catch (error) {
+    res.status(500).json({ success: false, error: error.message, message: 'Failed to fetch categories' });
+  }
+});
+
 // GET /api/categories - nested catalog
 router.get('/', async (req, res) => {
   try {

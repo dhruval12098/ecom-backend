@@ -103,7 +103,7 @@ test('the dashboard gets this month and the one before, and the best sellers', a
   await shop.sql("update orders set created_at = now() - interval '100 days' where id = 1009");
   const { data } = (await api('GET', '/api/reports/dashboard', { token })).json;
   assert.equal(data.orders.length, 8);
-  assert.deepEqual(Object.keys(data.orders[0]).sort(), ['created_at', 'customer', 'total_amount']);
+  assert.deepEqual(Object.keys(data.orders[0]).sort(), ['created_at', 'customer', 'status', 'total_amount']);
   assert.deepEqual(data.best_sellers.map(({ name, sales, revenue }) => [name, Number(sales), Number(revenue)]), [['Rice', 12, 27], ['Tea', 6, 18]]);
   assert.equal((await api('GET', '/api/reports/dashboard')).status, 401);
 });

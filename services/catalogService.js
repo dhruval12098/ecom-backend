@@ -1,6 +1,21 @@
 const { createAdminClient } = require('../supabase/config/supabaseClient');
 
 class CatalogService {
+  /** Every category with its subcategories, also the hidden and empty ones, without the products in them. For the admin. */
+  static async getTree() {
+    const client = createAdminClient();
+    const inOrder = (table) => client.from(table).select('*').order('sort_order', { ascending: true }).order('id', { ascending: true });
+    const [categories, subcategories] = await Promise.all([inOrder('categories'), inOrder('subcategories')]);
+    const error = categories.error || subcategories.error;
+    if (error) throw new Error(`Database error: ${error.message}`);
+    return categories.data.map(({ id, name, slug, description, image_url: image, status }) => ({
+      id, name, slug, description, image, status,
+      subcategories: subcategories.data
+        .filter((sub) => sub.category_id === id)
+        .map((sub) => ({ id: sub.id, name: sub.name, slug: sub.slug, image: sub.image_url }))
+    }));
+  }
+
   static async getCatalog(options = {}) {
     const includeInactive = options.includeInactive === true;
     const includeEmpty = options.includeEmpty === true;

@@ -32,6 +32,29 @@ router.get('/stock', async (req, res) => {
   }
 });
 
+// GET /api/products/list (admin)
+router.get('/list', async (req, res) => {
+  try {
+    res.json({ success: true, data: await ProductsService.getProductList() });
+  } catch (error) {
+    res.status(500).json({ success: false, error: error.message, message: 'Failed to fetch products' });
+  }
+});
+
+// POST /api/products/status (admin): { ids, status }
+router.post('/status', async (req, res) => {
+  try {
+    res.json({ success: true, data: await ProductsService.setStatus(req.body?.ids, req.body?.status) });
+  } catch (error) {
+    res.status(400).json({ success: false, error: error.message, message: 'Failed to change the products' });
+  }
+});
+
+/** A draft is seen by the admin only. */
+const refuseDraft = (req, product) => {
+  if (!req.admin && String(product.status || 'active').toLowerCase() !== 'active') throw new Error('Product not found');
+};
+
 // GET /api/products/slug/:slug
 router.get('/slug/:slug', async (req, res) => {
   try {
@@ -52,8 +75,11 @@ router.get('/slug/:slug', async (req, res) => {
       });
     }
     const product = await ProductsService.getProductBySlug(slug);
-    const images = await ProductImagesService.getImagesByProduct(product.id);
-    const variants = await ProductVariantsService.getByProduct(product.id);
+    refuseDraft(req, product);
+    const [images, variants] = await Promise.all([
+      ProductImagesService.getImagesByProduct(product.id),
+      ProductVariantsService.getByProduct(product.id)
+    ]);
     res.json({
       success: true,
       data: {
@@ -102,8 +128,11 @@ router.get('/:id', async (req, res) => {
       });
     }
     const product = await ProductsService.getProductById(id);
-    const images = await ProductImagesService.getImagesByProduct(id);
-    const variants = await ProductVariantsService.getByProduct(id);
+    refuseDraft(req, product);
+    const [images, variants] = await Promise.all([
+      ProductImagesService.getImagesByProduct(id),
+      ProductVariantsService.getByProduct(id)
+    ]);
     res.json({
       success: true,
       data: {
