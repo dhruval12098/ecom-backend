@@ -47,6 +47,10 @@ const RULES = [
   ['POST', '/api/orders(/quote)?', 'public'],
   ['POST', '/api/admin-auth/login', 'public'],
 
+  // The shop asks this while it is closed. The secret code in the request is the proof.
+  ['POST', '/api/preview-links/open', 'public'],
+  ['GET', '/api/preview-links/check', 'public'],
+
   // Worldline calls this. The route checks the signature itself.
   ['(GET|POST)', '/api/worldline/webhook', 'public'],
 
@@ -74,7 +78,8 @@ const RULES = [
   ['PUT', '/api/settings', 'owner'],
   ['POST', '/api/settings/test-smtp', 'owner'],
   ['(POST|PUT)', `/api/(delivery-zones|shipping-rates)(/${ID})?`, 'owner'],
-  ['(GET|POST|PUT|DELETE)', `/api/admin-users(/${ID})?`, 'owner']
+  ['(GET|POST|PUT|DELETE)', `/api/admin-users(/${ID})?`, 'owner'],
+  ['(POST|DELETE)', '/api/preview-links', 'owner']
 ].map(([method, path, level]) => ({
   method: new RegExp(`^${method}$`),
   path: new RegExp(`^${path}$`, 'i'), // Express ignores capitals too

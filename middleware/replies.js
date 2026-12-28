@@ -30,6 +30,8 @@ const SPECIAL = [
   [/\/admin-auth\/change-/, 'Changed own login'],
   [/\/admin-auth\/two-step/, 'Changed two-step login'],
   [/\/worldline\/refund$/, 'Refunded'],
+  [/\/preview-links$/, 'Made a private shop link', 'POST'],
+  [/\/preview-links$/, 'Closed all private shop links', 'DELETE'],
   [/\/mark-paid-cod$/, 'Marked as paid'],
   [/\/orders\/\d+\/status$/, 'Changed status'],
   [/\/send-email$/, 'Sent email'],

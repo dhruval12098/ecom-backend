@@ -42,7 +42,9 @@ describe('owner and staff', () => {
     ['GET', '/api/admin-users'],
     ['POST', '/api/admin-users', { email: 'x@shop.test', password: PASSWORD, role: 'owner' }],
     ['PUT', '/api/admin-users/1', { role: 'staff' }],
-    ['DELETE', '/api/admin-users/1']
+    ['DELETE', '/api/admin-users/1'],
+    ['POST', '/api/preview-links', {}],
+    ['DELETE', '/api/preview-links']
   ];
 
   for (const [method, url, body] of OWNER_ONLY) {

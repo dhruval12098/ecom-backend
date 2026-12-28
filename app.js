@@ -86,6 +86,7 @@ app.use('/api/settings', require('./api/routes/settings/route'));
 app.use('/api/announcement-bar', require('./api/routes/announcement-bar/route'));
 app.use('/api/admin-auth', require('./api/routes/admin-auth/route'));
 app.use('/api/admin-users', require('./api/routes/admin-users/route'));
+app.use('/api/preview-links', require('./api/routes/preview-links/route'));
 app.use('/api/monitor', require('./api/routes/monitor/route'));
 app.use('/api/worldline', require('./api/routes/worldline/route'));
 app.use('/api/shippo', require('./api/routes/shippo/route'));
