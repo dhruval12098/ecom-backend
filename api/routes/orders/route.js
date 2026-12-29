@@ -37,7 +37,8 @@ router.get('/', async (req, res) => {
       status,
       email,
       phone,
-      customer_id: customerId ? Number(customerId) : undefined
+      customer_id: customerId ? Number(customerId) : undefined,
+      withItems: !req.admin
     });
     res.json({
       success: true,
@@ -75,7 +76,8 @@ router.get('/:id', async (req, res) => {
         message: 'ID must be a number'
       });
     }
-    const data = await OrdersService.getOrderById(id);
+    const order = await OrdersService.getOrderById(id);
+    const data = { ...order, items: await OrdersService.withPictures(order.items) };
     // Avoid stale status during payment return/polling.
     res.setHeader('Cache-Control', 'no-store, max-age=0');
     res.setHeader('Pragma', 'no-cache');

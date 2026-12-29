@@ -187,6 +187,21 @@ class OrdersService {
     return count || 0;
   }
 
+  /** The pictures the shop shows now. A product that no longer exists has none. */
+  static async withPictures(items) {
+    const db = createAdminClient();
+    const isMeal = (item) => item.product_type === 'special';
+    const read = (table, own) => readByIds(own.map((item) => item.product_id), (ids) => db.from(table).select('id, image_url').in('id', ids));
+    const [products, meals] = await Promise.all([
+      read('products', items.filter((item) => !isMeal(item))),
+      read('special_products', items.filter(isMeal))
+    ]).catch(() => [[], []]); // An order is also worth showing without pictures.
+    const pictures = (rows) => new Map(rows.map(({ id, image_url }) => [Number(id), image_url]));
+    const [ofProducts, ofMeals] = [pictures(products), pictures(meals)];
+    return items.map((item) => ({ ...item, image_url: (isMeal(item) ? ofMeals : ofProducts).get(Number(item.product_id)) ?? null }));
+  }
+
+  /** "withItems" adds what was bought, for the customer's own list. */
   static async listOrders(filters = {}) {
     const adminClient = createAdminClient();
     let query = adminClient.from('orders').select('*').order('created_at', { ascending: false });
@@ -205,10 +220,19 @@ class OrdersService {
 
     const orderIds = orders.map((o) => o.id);
     const [items, payments] = await Promise.all([
-      readByIds(orderIds, (ids) => adminClient.from('order_items').select('order_id, quantity').in('order_id', ids)),
+      readByIds(orderIds, (ids) =>
+        adminClient.from('order_items')
+          .select(filters.withItems ? 'id, order_id, product_id, product_type, product_name, quantity' : 'order_id, quantity')
+          .in('order_id', ids)),
       readByIds(orderIds, (ids) =>
         adminClient.from('payments').select('order_id, status, method').in('order_id', ids).order('id', { ascending: true }))
     ]);
+
+    const bought = new Map(orderIds.map((id) => [Number(id), []]));
+    if (filters.withItems) {
+      const shown = await OrdersService.withPictures([...items].sort((a, b) => a.id - b.id));
+      shown.forEach(({ order_id, product_name, quantity, image_url }) => bought.get(Number(order_id)).push({ product_name, quantity, image_url }));
+    }
 
     const countByOrder = {};
     items.forEach((item) => {
@@ -230,7 +254,8 @@ class OrdersService {
       ...o,
       items_count: countByOrder[o.id] || 0,
       payment_status: paymentStatusByOrder[o.id] || null,
-      payment_method: paymentMethodByOrder[o.id] || null
+      payment_method: paymentMethodByOrder[o.id] || null,
+      ...(filters.withItems && { items: bought.get(Number(o.id)) })
     }));
   }
 

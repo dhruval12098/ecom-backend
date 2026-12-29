@@ -38,7 +38,7 @@ router.post('/verify', async (req, res) => {
   try {
     const { email, code } = req.body || {};
     const result = await GuestOrderOtpService.verifyOtp(email, code);
-    const orders = await OrdersService.listOrders({ email: result.email });
+    const orders = await OrdersService.listOrders({ email: result.email, withItems: true });
     res.json({
       success: true,
       data: orders || [],

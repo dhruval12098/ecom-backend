@@ -33,6 +33,25 @@ test('a customer downloads their own data and nobody else\'s', async () => {
   assert.equal((await api('GET', '/api/customers/me/data')).status, 401);
 });
 
+test('the own order list tells what was bought, also when the product is gone', async () => {
+  await place({ customer_email: 'ann@mail.test' }, { token: 'ann' });
+  await place({ customer_email: 'bob@mail.test' });
+  await sql(`update products set image_url = 'https://shop.test/rice.png' where id = 1`);
+  const list = async () => (await api('GET', '/api/orders', { token: 'ann' })).json.data;
+  const [order, ...others] = await list();
+  assert.equal(others.length, 0);
+  const [bought] = await db.rows('order_items');
+  assert.deepEqual(order.items, [{ product_name: bought.product_name, quantity: bought.quantity, image_url: 'https://shop.test/rice.png' }]);
+  assert.equal(order.items_count, bought.quantity);
+  const { json } = await api('GET', `/api/orders/${order.id}`, { token: 'ann' });
+  assert.equal(json.data.items[0].image_url, 'https://shop.test/rice.png');
+
+  await sql('update order_items set product_id = 999999');
+  assert.deepEqual((await list())[0].items.map((item) => [item.product_name, item.image_url]), [[bought.product_name, null]]);
+  const forAdmin = await api('GET', '/api/orders', { token: shop.adminToken });
+  assert.equal(forAdmin.json.data[0].items, undefined);
+});
+
 test('deleting an account removes the login and private data; the order stays for the bookkeeping', async () => {
   const order = await place({ customer_email: 'ann@mail.test', marketing_consent: true }, { token: 'ann' });
   await sql(`insert into product_reviews (product_id, order_id, order_item_id, customer_id, reviewer_name, reviewer_email, rating)
