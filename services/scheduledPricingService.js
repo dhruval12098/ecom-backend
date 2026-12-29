@@ -1,16 +1,17 @@
 const { createAdminClient } = require('../supabase/config/supabaseClient');
 
+const activeAt = (nowIso, columns = '*') => createAdminClient()
+  .from('scheduled_pricing')
+  .select(columns)
+  .eq('status', 'active')
+  .lte('start_at', nowIso)
+  .gte('end_at', nowIso);
+
 class ScheduledPricingService {
   static async getActiveScheduleForProduct(productId, nowIso, variantId = null, options = {}) {
     const productType = String(options.productType || 'normal').toLowerCase();
     const specialProductId = options.specialProductId ?? null;
-    const adminClient = createAdminClient();
-    let query = adminClient
-      .from('scheduled_pricing')
-      .select('*')
-      .eq('status', 'active')
-      .lte('start_at', nowIso)
-      .gte('end_at', nowIso);
+    let query = activeAt(nowIso);
 
     if (productType === 'special') {
       const targetId = specialProductId ?? productId;
@@ -31,6 +32,33 @@ class ScheduledPricingService {
     }
 
     return (data && data.length > 0) ? data[0] : null;
+  }
+
+  static async getActiveSchedulesForQuote(lines, nowIso) {
+    const read = async (type) => {
+      const ids = [...new Set(lines.filter((line) => line.type === type).map((line) => line.productId))];
+      if (!ids.length) return [];
+      const active = activeAt(nowIso, 'product_id, special_product_id, variant_id, start_at, scheduled_price, normal_price');
+      const query = type === 'special'
+        ? active.in('special_product_id', ids).eq('product_type', 'special')
+        : active.in('product_id', ids).or('product_type.is.null,product_type.eq.normal');
+      const { data, error } = await query.order('start_at', { ascending: false });
+      if (error) throw new Error(`Database error: ${error.message}`);
+      return data || [];
+    };
+
+    const [normal, special] = await Promise.all([read('normal'), read('special')]);
+    return Promise.all(lines.map(({ productId, variantId, type }) => {
+      const matches = type === 'special'
+        ? special.filter((plan) => Number(plan.special_product_id) === productId)
+        : normal.filter((plan) => Number(plan.product_id) === productId && (variantId === null || Number(plan.variant_id) === variantId));
+      const [first, second] = matches;
+      // Keep the existing single-product lookup for plans with the same winning start time.
+      if (first && second && first.start_at === second.start_at) {
+        return ScheduledPricingService.getActiveScheduleForProduct(productId, nowIso, variantId, { productType: type });
+      }
+      return first ?? null;
+    }));
   }
 
   /** Newest first, so the first match for a product is the one that counts. */

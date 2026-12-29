@@ -143,8 +143,8 @@ class DeliveryZonesService {
     );
   }
 
-  static async findMatchingZone({ country, city, postal_code }) {
-    const zones = await DeliveryZonesService.listActiveZonesByCountry(country);
+  static async findMatchingZone({ country, city, postal_code }, loadedZones) {
+    const zones = loadedZones ?? await DeliveryZonesService.listActiveZonesByCountry(country);
     if (zones.length === 0) {
       return null;
     }
@@ -158,6 +158,16 @@ class DeliveryZonesService {
         zoneMatchesAddress(zone, { country, city, postal_code }, { requirePostalMatch })
       ) || null
     );
+  }
+
+  static async getQuoteDeliveryZone(address) {
+    const zones = await DeliveryZonesService.listActiveZonesByCountry(address.country);
+    if (!zones.length) {
+      const allowed = !normalize(address.country) || !(await DeliveryZonesService.listActiveZonesByCountry()).length;
+      return { allowed, zone: null };
+    }
+    const zone = await DeliveryZonesService.findMatchingZone(address, zones);
+    return { allowed: Boolean(zone), zone };
   }
 
   static async assertAddressAllowed({ country, city, postal_code }) {

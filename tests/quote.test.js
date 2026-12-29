@@ -40,6 +40,13 @@ test('delivery is only known with an address; it tells what is missing', async (
 
   const far = await quote({ items: [rice(2)], address: { ...GENT, address_city: 'Aalst', address_postal_code: '9300' } });
   assert.deepEqual([far.delivery.allowed, codes(far)], [false, ['delivery']]);
+
+  const otherCountry = await quote({ items: [rice(2)], address: { ...GENT, address_country: 'France' } });
+  assert.deepEqual([otherCountry.delivery.allowed, codes(otherCountry)], [false, ['delivery']]);
+
+  await sql('update delivery_zones set active = false');
+  const open = await quote({ items: [rice(2)], address: GENT });
+  assert.deepEqual([open.delivery.allowed, open.totals.shipping_fee, codes(open)], [true, 0, []]);
 });
 
 test('a category without free delivery is named and not counted', async () => {
@@ -65,11 +72,14 @@ test('more than the stock: tells the most', async () => {
 });
 
 test('meals: pick up, no delivery, limit; and never together with groceries', async () => {
+  await sql(`insert into scheduled_pricing (special_product_id, product_type, normal_price, scheduled_price, start_at, end_at, status)
+    values (1, 'special', 14.50, 12, now() - interval '1 hour', now() + interval '1 hour', 'active')`);
   const meal = { product_id: 1, product_type: 'special', quantity: 6 };
   const data = await quote({ items: [meal], address: GENT });
   assert.deepEqual([data.is_pickup, data.delivery, data.items[0].most, codes(data)], [true, null, 5, ['unavailable']]);
   const mixed = await quote({ items: [{ ...meal, quantity: 1 }, rice(1)], address: GENT });
   assert.deepEqual([mixed.is_mixed, mixed.delivery, codes(mixed)], [true, null, ['mixed']]);
+  assert.deepEqual(mixed.items.map(({ unit_price }) => unit_price), [12, 10]);
 });
 
 test('a wrong coupon gives the reason and the full price', async () => {
@@ -79,11 +89,23 @@ test('a wrong coupon gives the reason and the full price', async () => {
   }
 });
 
-test('a price plan shows the old price too', async () => {
-  await sql(`insert into scheduled_pricing (product_id, product_type, normal_price, scheduled_price, start_at, end_at, status, schedule_type)
-    values (1, 'normal', 10, 8, now() - interval '1 hour', now() + interval '1 hour', 'active', 'discount_campaign')`);
-  const [item] = (await quote({ items: [rice(1)] })).items;
-  assert.deepEqual([item.unit_price, item.normal_price], [8, 10]);
+test('a quote reads schedules and delivery once and keeps existing price selection', async (t) => {
+  await sql(`insert into scheduled_pricing (product_id, variant_id, product_type, normal_price, scheduled_price, start_at, end_at, status)
+    values
+      (1, null, null, 10, 8, now() - interval '1 hour', now() + interval '1 hour', 'active'),
+      (1, null, 'normal', 10, 7, now() - interval '2 hours', now() + interval '1 hour', 'active'),
+      (1, null, 'normal', 10, 6, now() + interval '1 hour', now() + interval '2 hours', 'active'),
+      (3, 1, 'normal', 7.35, 6.50, now() - interval '1 hour', now() + interval '1 hour', 'active'),
+      (3, 2, 'normal', 5, 4.75, now() - interval '30 minutes', now() + interval '1 hour', 'active')`);
+  const query = t.mock.method(await shop.db.ready, 'query');
+  const items = [rice(1), { product_id: 3, variant_id: 1, quantity: 1 }, { product_id: 3, quantity: 1 }];
+  const shown = await quote({ items, address: GENT });
+  assert.deepEqual(shown.problems, []);
+  assert.deepEqual(shown.items.map(({ unit_price, normal_price }) => [unit_price, normal_price]), [[8, 10], [6.5, 7.35], [4.75, 5]]);
+  for (const table of ['scheduled_pricing', 'delivery_zones']) {
+    const reads = query.mock.calls.filter(({ arguments: [statement] }) => statement.includes(`from "${table}"`));
+    assert.equal(reads.length, 1, table);
+  }
 });
 
 test('nonsense is refused, not a crash', async () => {

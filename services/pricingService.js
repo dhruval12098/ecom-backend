@@ -87,7 +87,23 @@ const mealProblem = (meal, quantity, now) => {
 
 const GONE = 'A product in this order is no longer available. Please remove it from your cart.';
 
-const priceLines = async (lines, now, shopRate) => {
+const quoteReads = {
+  getSchedules: ScheduledPricingService.getActiveSchedulesForQuote,
+  getDeliveryZone: DeliveryZonesService.getQuoteDeliveryZone
+};
+
+const orderReads = {
+  getSchedules: (lines, nowIso) => Promise.all(lines.map(({ productId, variantId, type }) =>
+    ScheduledPricingService.getActiveScheduleForProduct(productId, nowIso, variantId, { productType: type })
+  )),
+  getDeliveryZone: async (place) => {
+    const allowed = await DeliveryZonesService.isAddressAllowed(place);
+    const zone = allowed ? await DeliveryZonesService.findMatchingZone(place) : null;
+    return { allowed, zone };
+  }
+};
+
+const priceLines = async (lines, now, shopRate, getSchedules) => {
   const normal = lines.filter((line) => line.type === 'normal');
   const [products, variants, meals, schedules] = await Promise.all([
     readRows(
@@ -97,9 +113,7 @@ const priceLines = async (lines, now, shopRate) => {
     ),
     readRows('product_variants', 'id, product_id, name, price, original_price, stock_quantity', normal.map((l) => l.variantId)),
     readRows('special_products', '*', lines.filter((l) => l.type === 'special').map((l) => l.productId)),
-    Promise.all(lines.map((l) =>
-      ScheduledPricingService.getActiveScheduleForProduct(l.productId, now.toISOString(), l.variantId, { productType: l.type })
-    ))
+    getSchedules(lines, now.toISOString())
   ]);
   const subcategories = await readRows('subcategories', 'id, category_id', [...products.values()].map((p) => p.subcategory_id));
 
@@ -171,13 +185,13 @@ const discountOf = (coupon, subtotal) => {
 };
 
 /** What delivery to this address costs, and what is still missing for free delivery or for an order at all. */
-const priceDelivery = async (lines, address, settings, basket) => {
+const priceDelivery = async (lines, address, settings, basket, getDeliveryZone) => {
   const place = { country: address.address_country, city: address.address_city, postal_code: address.address_postal_code };
   const nothing = { feeCents: 0, freeFromCents: null, countedCents: 0, minimumCents: null, excluded: [], problem: null };
-  if (!(await DeliveryZonesService.isAddressAllowed(place))) {
+  const { allowed, zone } = await getDeliveryZone(place);
+  if (!allowed) {
     return { ...nothing, problem: { message: 'Delivery is not available in your area', code: 'delivery' } };
   }
-  const zone = await DeliveryZonesService.findMatchingZone(place);
   if (!zone) return nothing;
 
   const minimumCents = isNumber(zone.min_order_amount) ? toCents(zone.min_order_amount) : null;
@@ -203,14 +217,14 @@ const priceDelivery = async (lines, address, settings, basket) => {
 };
 
 /** All sums and everything that stops this order. Products that are sold out are left out of the sums. */
-const assess = async ({ items, couponCode, address }, now) => {
+const assess = async ({ items, couponCode, address }, now, { getSchedules, getDeliveryZone }) => {
   const wanted = readLines(items);
   const isPickup = wanted.every((line) => line.type === 'special');
   const isMixed = !isPickup && wanted.some((line) => line.type === 'special');
   const settings = await SettingsService.getSettings();
   const shopRate = isNumber(settings?.tax_rate) ? Number(settings.tax_rate) : DEFAULT_TAX_RATE;
   const [all, { coupon = null, problem: couponProblem = null }] = await Promise.all([
-    priceLines(wanted, now, shopRate),
+    priceLines(wanted, now, shopRate, getSchedules),
     findCoupon(couponCode, now)
   ]);
 
@@ -219,7 +233,7 @@ const assess = async ({ items, couponCode, address }, now) => {
   const discount = discountOf(coupon, subtotal);
   const delivery = isPickup || isMixed || !address || !lines.length
     ? null
-    : await priceDelivery(lines, address, settings, subtotal - discount);
+    : await priceDelivery(lines, address, settings, subtotal - discount, getDeliveryZone);
 
   const taxes = new Map();
   for (const line of lines) {
@@ -253,7 +267,7 @@ const missing = (target, now) => (target === null ? null : toAmount(Math.max(0, 
 class PricingService {
   /** What the cart and checkout show. Never refuses: it tells what is wrong. */
   static async quote({ items, couponCode, address }, now = new Date()) {
-    const result = await assess({ items, couponCode, address }, now);
+    const result = await assess({ items, couponCode, address }, now, quoteReads);
     const { delivery, totals } = result;
     const excluded = await readRows('categories', 'id, name', delivery?.excluded || []);
     return {
@@ -293,7 +307,7 @@ class PricingService {
 
   /** For placing an order. Refuses with the first thing that is wrong. */
   static async priceOrder({ items, couponCode, address }, now = new Date()) {
-    const { all, isPickup, coupon, totals, problems } = await assess({ items, couponCode, address }, now);
+    const { all, isPickup, coupon, totals, problems } = await assess({ items, couponCode, address }, now, orderReads);
     if (problems.length) refuse(problems[0].message, problems[0].code);
     return {
       isPickup,
