@@ -67,6 +67,7 @@ app.use('/api/products', require('./api/routes/products/route'));
 app.use('/api/product-images', require('./api/routes/product-images/route'));
 app.use('/api/inventory', require('./api/routes/inventory/route'));
 app.use('/api/scheduled-pricing', require('./api/routes/scheduled-pricing/route'));
+app.use('/api/vat-rates', require('./api/routes/vat-rates/route'));
 app.use('/api/coupons', require('./api/routes/coupons/route'));
 app.use('/api/storage', require('./api/routes/storage/route'));
 app.use('/api/orders', require('./api/routes/orders/route'));
@@ -82,6 +83,9 @@ app.use('/api/homepage-sections', require('./api/routes/homepage-sections/route'
 app.use('/api/homepage-section-defs', require('./api/routes/homepage-section-defs/route'));
 app.use('/api/faqs', require('./api/routes/faqs/route'));
 app.use('/api/support', require('./api/routes/support/route'));
+app.use('/api/deals', require('./api/routes/deals/route'));
+app.use('/api/newsletter', require('./api/routes/newsletter/route'));
+app.use('/api/welcome-offer', require('./api/routes/welcome-offer/route'));
 app.use('/api/settings', require('./api/routes/settings/route'));
 app.use('/api/announcement-bar', require('./api/routes/announcement-bar/route'));
 app.use('/api/admin-auth', require('./api/routes/admin-auth/route'));

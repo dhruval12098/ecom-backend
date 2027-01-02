@@ -33,7 +33,7 @@ test('paid: the order is confirmed once, with one email', async () => {
 
 test('declined, or cancelled on the payment page: stock and coupon come back', async () => {
   for (const finish of [(page) => gateway.shopperPays(page, 'REJECTED'), gateway.shopperCancels]) {
-    const order = await place({ coupon_code: 'TEN', total_amount: 21.58 });
+    const order = await place({ coupon_code: 'TEN', total_amount: 20.5 });
     assert.deepEqual([await stock(), await used()], [8, 1]);
     finish(await openPage(order));
     await sync(order);
@@ -54,7 +54,7 @@ test('a bank that is still deciding changes nothing', async () => {
 test('the amount and currency come from the order, never from the browser', async () => {
   const order = await place();
   await checkout(order, { amount: 0.01, currency: 'HUF', order: { id: order.id, total_amount: 0.01 } });
-  assert.deepEqual(pageCalls()[0].body.order.amountOfMoney, { amount: 2370, currencyCode: 'EUR' });
+  assert.deepEqual(pageCalls()[0].body.order.amountOfMoney, { amount: 2250, currencyCode: 'EUR' });
 });
 
 for (const [name, change] of [
@@ -154,7 +154,7 @@ test('a second card after a declined one confirms the order', async () => {
 });
 
 test('trying again after a declined payment holds the stock again', async () => {
-  const order = await place({ coupon_code: 'TEN', total_amount: 21.58 });
+  const order = await place({ coupon_code: 'TEN', total_amount: 20.5 });
   gateway.shopperPays(await openPage(order), 'REJECTED');
   await sync(order);
   assert.equal((await checkout(order)).status, 200);
@@ -165,7 +165,7 @@ test('trying again after a declined payment holds the stock again', async () => 
 });
 
 test('trying again is refused before payment when the goods are gone', async () => {
-  const last = { items: [{ product_id: 2, quantity: 1 }], total_amount: 96.8 };
+  const last = { items: [{ product_id: 2, quantity: 1 }], total_amount: 80 };
   const order = await place(last);
   gateway.shopperPays(await openPage(order), 'REJECTED');
   await sync(order);
@@ -236,8 +236,8 @@ test('a payment is found after Worldline forgot the payment page', async () => {
 
 test('unpaid card orders are released; cash, paid, new and undecided ones are kept', async () => {
   const orders = {};
-  for (const name of ['neverOpened', 'opened', 'paidAway', 'undecided', 'fresh']) orders[name] = await place({ items: [{ product_id: 1, quantity: 1 }], total_amount: 13.1 });
-  orders.cash = await place({ items: [{ product_id: 1, quantity: 1 }], total_amount: 13.1, payment: { method: 'cod' } });
+  for (const name of ['neverOpened', 'opened', 'paidAway', 'undecided', 'fresh']) orders[name] = await place({ items: [{ product_id: 1, quantity: 1 }], total_amount: 12.5 });
+  orders.cash = await place({ items: [{ product_id: 1, quantity: 1 }], total_amount: 12.5, payment: { method: 'cod' } });
   await openPage(orders.opened);
   gateway.shopperPays(await openPage(orders.paidAway));
   gateway.shopperPays(await openPage(orders.undecided), 'CAPTURE_REQUESTED');
@@ -253,7 +253,7 @@ test('unpaid card orders are released; cash, paid, new and undecided ones are ke
 });
 
 test('an unpaid old order does not keep the last item from a new buyer', async () => {
-  const last = { items: [{ product_id: 2, quantity: 1 }], total_amount: 96.8 };
+  const last = { items: [{ product_id: 2, quantity: 1 }], total_amount: 80 };
   const first = await place(last);
   assert.equal((await post(last)).json.code, 'stock');
   await makeOld(first, 2);
@@ -278,12 +278,12 @@ test('refund: sent once with a key, waits for the bank, then finishes', async ()
   assert.deepEqual(answers.map((a) => a.status).sort(), [200, 409, 409]);
   assert.equal((await refund(order)).status, 409);
   assert.equal(refundCalls().length, 1);
-  assert.deepEqual([refundCalls()[0].body.amountOfMoney.amount, Boolean(refundCalls()[0].idempotenceKey)], [2370, true]);
+  assert.deepEqual([refundCalls()[0].body.amountOfMoney.amount, Boolean(refundCalls()[0].idempotenceKey)], [2250, true]);
   assert.equal(await state(order), 'cancelled/refund_pending');
-  setRefunds(payment, [[8, 2370]]);
+  setRefunds(payment, [[8, 2250]]);
   await sync(order);
   assert.equal(await state(order), 'cancelled/refunded');
-  assert.equal((await one('payments', order.id, 'order_id')).refunded_amount, 23.7);
+  assert.equal((await one('payments', order.id, 'order_id')).refunded_amount, 22.5);
   assert.deepEqual([await emails('order_refund'), await stock()], [1, 10]);
 });
 
@@ -303,14 +303,14 @@ test('refund: a part paid back in the portal keeps the order, the rest can still
   assert.equal(await state(order), 'confirmed/partially_refunded');
   assert.equal((await notes(order)).match(/Partly refunded/g).length, 1);
   await refund(order);
-  assert.equal(refundCalls()[0].body.amountOfMoney.amount, 1370);
+  assert.equal(refundCalls()[0].body.amountOfMoney.amount, 1250);
   assert.equal(await state(order), 'cancelled/refund_pending');
 });
 
 test('refund: refused at once keeps the payment, refused later by the bank is shown', async () => {
   const [order, late] = [await place(), await place()];
   const payment = await pay(order);
-  payment.amount = 2370;
+  payment.amount = 2250;
   gateway.state.refuseRefunds = true;
   assert.equal((await refund(order)).status, 422);
   gateway.state.refuseRefunds = false;
@@ -318,7 +318,7 @@ test('refund: refused at once keeps the payment, refused later by the bank is sh
 
   const second = await pay(late);
   await refund(late);
-  setRefunds(second, [[83, 2370]]);
+  setRefunds(second, [[83, 2250]]);
   await sync(late);
   assert.equal(await state(late), 'cancelled/paid');
   assert.match(await notes(late), /bank refused the refund/);

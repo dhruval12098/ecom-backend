@@ -1,4 +1,5 @@
 const { createAdminClient } = require('../supabase/config/supabaseClient');
+const { readLink, readText } = require('../utils/readText');
 
 class ProductReviewsService {
   static async listByProduct(productId, { publishedOnly = true, limit = 50, offset = 0 } = {}) {
@@ -126,7 +127,10 @@ class ProductReviewsService {
     const orderId = Number(orderIdRaw);
     let orderItemId = Number(payload.order_item_id);
     const rating = Number(payload.rating);
-    const reviewText = payload.review_text || null;
+    const reviewText = readText(payload.review_text, 'The review', 3000);
+    const reviewerName = readText(payload.reviewer_name, 'The name', 200);
+    const reviewerEmail = readText(payload.reviewer_email, 'The email address', 254);
+    const imageUrl = readLink(payload.image_url);
 
     if (!orderId) {
       throw new Error('order_id is required');
@@ -271,11 +275,11 @@ class ProductReviewsService {
         order_id: resolvedOrderId,
         order_item_id: orderItemId,
         customer_id: customer ? customer.id : null,
-        reviewer_name: payload.reviewer_name || customer?.full_name || null,
-        reviewer_email: payload.reviewer_email || customer?.email || null,
+        reviewer_name: reviewerName || customer?.full_name || null,
+        reviewer_email: reviewerEmail || customer?.email || null,
         rating,
         review_text: reviewText,
-        image_url: payload.image_url || null,
+        image_url: imageUrl,
         is_published: true
       })
       .select()

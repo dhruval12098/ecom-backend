@@ -1,6 +1,7 @@
 const express = require('express');
 const { forgetCustomerLogin } = require('../../../middleware/auth');
 const { CustomersService } = require('../../../services/customersService');
+const { WelcomeService } = require('../../../services/welcomeService');
 
 const router = express.Router();
 
@@ -54,6 +55,11 @@ router.post('/', async (req, res) => {
     const data = req.admin
       ? await CustomersService.upsertCustomer(req.body || {})
       : await CustomersService.saveOwnProfile(req.user, req.body || {});
+    // A new account gets the welcome code too. Emails with news are a separate choice, made when signing up.
+    if (!req.admin && !req.customer && req.user.email) {
+      await WelcomeService.join({ email: req.user.email, source: 'account', wantsNews: req.user.metadata.wants_news === true })
+        .catch((error) => console.error('Welcome code failed:', error.message));
+    }
     res.status(201).json({
       success: true,
       data,

@@ -1,5 +1,13 @@
 const { createAdminClient } = require('../supabase/config/supabaseClient');
+const { readNumber } = require('../utils/readNumber');
 const { slugify } = require('../utils/slugify');
+const { VatRatesService } = require('./vatRatesService');
+
+const readAmounts = (payload) => ({
+  price: readNumber(payload.price, 'The price', { max: 100_000 }),
+  original_price: readNumber(payload.originalPrice, 'The old price', { max: 100_000, isOptional: true }),
+  bulk_order_limit: readNumber(payload.bulk_order_limit, 'The order limit', { max: 100_000, isWhole: true, isOptional: true })
+});
 
 const normalizeStatus = (value) => String(value || '').toLowerCase().trim();
 const isValidStatus = (value) => value === 'active' || value === 'inactive';
@@ -72,7 +80,7 @@ class SpecialProductsService {
       .from('special_products')
       .select('*')
       .eq('id', id)
-      .single();
+      .maybeSingle();
 
     if (error) {
       throw new Error(`Database error: ${error.message}`);
@@ -106,8 +114,8 @@ class SpecialProductsService {
         name: payload.name,
         slug,
         description: payload.description || null,
-        price: payload.price,
-        original_price: payload.originalPrice ?? null,
+        ...readAmounts(payload),
+        vat_rate_id: await VatRatesService.readChoice(payload.vatRateId),
         discount_percentage: payload.discountPercentage ?? null,
         discount_color: payload.discountColor ?? null,
         label_id: payload.labelId || null,
@@ -119,7 +127,6 @@ class SpecialProductsService {
         order_before_day: payload.order_before_day || null,
         pickup_time: payload.pickup_time || null,
         cutoff_time: payload.cutoff_time || null,
-        bulk_order_limit: payload.bulk_order_limit ?? null,
         status,
         sort_order: payload.sort_order || 0
       })
@@ -146,8 +153,8 @@ class SpecialProductsService {
       name: payload.name,
       slug,
       description: payload.description || null,
-      price: payload.price,
-      original_price: payload.originalPrice ?? null,
+      ...readAmounts(payload),
+      vat_rate_id: await VatRatesService.readChoice(payload.vatRateId),
       discount_percentage: payload.discountPercentage ?? null,
       discount_color: payload.discountColor ?? null,
       label_id: payload.labelId || null,
@@ -159,8 +166,7 @@ class SpecialProductsService {
       order_before_day: payload.order_before_day || null,
       pickup_time: payload.pickup_time || null,
       cutoff_time: payload.cutoff_time || null,
-      bulk_order_limit: payload.bulk_order_limit ?? null,
-      sort_order: payload.sort_order || 0,
+      sort_order: payload.sort_order ?? undefined,
       updated_at: new Date().toISOString()
     };
 

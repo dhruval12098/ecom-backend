@@ -2,7 +2,6 @@ const { createAdminClient } = require('../supabase/config/supabaseClient');
 const { readAll } = require('../utils/readAll');
 const { readByIds } = require('../utils/readByIds');
 const { startOfShopDay } = require('../utils/shopDay');
-const { SettingsService } = require('./settingsService');
 
 const rowsOf = async (query) => {
   const { data, error } = await query;
@@ -25,20 +24,12 @@ class ReportsService {
 
     const items = await readByIds(orders.map(({ id }) => id), (ids) =>
       db.from('order_items')
-        .select('order_id, product_id, variant_id, product_type, product_name, variant_name, unit_price, quantity, total_price')
+        .select('order_id, product_id, variant_id, product_type, product_name, variant_name, unit_price, quantity, total_price, tax_percent, vat_amount')
         .in('order_id', ids).order('id', { ascending: true }));
-    const isMeal = (item) => item.product_type === 'special';
-    const [products, settings] = await Promise.all([
-      readByIds(items.filter((item) => !isMeal(item)).map((item) => item.product_id), (ids) => db.from('products').select('id, tax_percent').in('id', ids)),
-      SettingsService.getSettings()
-    ]);
-    const rates = new Map(products.map((product) => [product.id, product.tax_percent]));
 
     const byOrder = new Map(orders.map((order) => [order.id, []]));
     items.forEach((item) => {
-      // A meal can have the same number as a product. Meals, and products without a rate, use the rate of the shop.
-      const own = isMeal(item) ? null : rates.get(item.product_id);
-      byOrder.get(item.order_id).push({ ...item, tax_percent: own ?? settings?.tax_rate ?? null });
+      byOrder.get(item.order_id).push(item);
     });
     return orders.map((order) => ({ ...order, items: byOrder.get(order.id) }));
   }

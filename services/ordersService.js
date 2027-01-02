@@ -3,10 +3,27 @@ const { CustomersService } = require('./customersService');
 const { escapeLike } = require('../utils/escapeLike');
 const { readByIds } = require('../utils/readByIds');
 const { PricingService, toCents } = require('./pricingService');
+const { SettingsService } = require('./settingsService');
 const { ShopError, fromDatabase } = require('../utils/shopError');
 
 const ORDER_STATUSES = ['pending', 'confirmed', 'preparing', 'out for delivery', 'delivered', 'cancelled', 'refunded'];
 const PAYMENT_METHODS = ['cod', 'worldline'];
+const FINISHED = ['delivered', 'cancelled', 'refunded'];
+const HAS_MONEY = ['paid', 'partially_refunded', 'refund_started', 'refund_pending'];
+const lower = (value) => String(value || '').trim().toLowerCase();
+
+/** Why an order cannot get this status by hand, or null. */
+const statusProblem = (order, payment, after) => {
+  if (order.archived_at) return 'This order is archived. Put it back in the list first.';
+  if (lower(order.status) === 'refunded' || lower(payment?.status) === 'refunded') return 'This order was refunded, so its status can no longer be changed.';
+  const isCard = lower(payment?.method).startsWith('worldline');
+  const hasMoney = HAS_MONEY.includes(lower(payment?.status));
+  if (after === 'refunded' && isCard) return 'Use the Refund button. It pays the customer back and changes the status by itself.';
+  if (after === 'cancelled' && isCard && hasMoney) return 'This order is paid by card. Use the Refund button: it pays the customer back and cancels the order.';
+  // "review": the shop checked the payment at Worldline itself.
+  if (isCard && !hasMoney && lower(payment.status) !== 'review' && !['pending', 'cancelled'].includes(after)) return 'This order is not paid yet. It is confirmed by itself as soon as the card payment arrives.';
+  return null;
+};
 const UUID = /^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i;
 const EMAIL = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 const MAX_TEXT = 300;
@@ -100,11 +117,15 @@ class OrdersService {
     return { order, items, payment: payments[0] || null };
   }
 
-  static async createOrder(payload, { customerId = null } = {}) {
+  static async createOrder(payload, { customerId = null, mayOrderWhenClosed = async () => false } = {}) {
     const requestId = UUID.test(payload?.request_id || '') ? payload.request_id : null;
     if (requestId) {
       const existing = await OrdersService.findByRequest(requestId);
       if (existing) return existing;
+    }
+    const { maintenance_enabled: isClosed } = await SettingsService.getSettings();
+    if (isClosed && !(await mayOrderWhenClosed())) {
+      throw new ShopError('The shop is closed at the moment, so orders cannot be placed.', { status: 503, code: 'closed' });
     }
 
     const method = String(payload?.payment?.method || '').trim().toLowerCase();
@@ -119,7 +140,9 @@ class OrdersService {
     const priced = await PricingService.priceOrder({
       items: payload.items,
       couponCode: String(payload.coupon_code || '').trim(),
-      address: payload
+      address: payload,
+      email: buyer.email,
+      customerId
     });
     const { isPickup, coupon, totals, items } = priced;
     const address = {
@@ -149,6 +172,7 @@ class OrdersService {
       p_order: {
         ...address,
         ...totals,
+        prices_include_vat: true,
         request_id: requestId,
         customer_id: customer?.id || null,
         customer_name: buyer.name,
@@ -173,9 +197,10 @@ class OrdersService {
   }
 
   /** One page of the order list in the admin. */
-  static async listPage({ page, pageSize, search, status, cashOnly }) {
+  static async listPage({ page, pageSize, search, status, cashOnly, isArchived = false }) {
     const { data, error } = await createAdminClient().rpc('admin_orders', {
-      p_search: search || null, p_status: status || null, p_cash_only: cashOnly, p_limit: pageSize, p_offset: (page - 1) * pageSize
+      p_search: search || null, p_status: status || null, p_cash_only: cashOnly, p_limit: pageSize, p_offset: (page - 1) * pageSize,
+      p_archived: isArchived
     });
     if (error) throw new Error(`Database error: ${error.message}`);
     return data;
@@ -323,16 +348,40 @@ class OrdersService {
     };
   }
 
+  /** A status chosen in the admin. The payment company and the clean-up use the database function directly. */
   static async updateOrderStatus(id, status, note = '') {
-    if (!ORDER_STATUSES.includes(String(status || '').trim().toLowerCase())) {
+    const after = lower(status);
+    if (!ORDER_STATUSES.includes(after)) {
       throw new ShopError('Unknown order status', { status: 400, code: 'status' });
     }
+    const { order, payment } = await OrdersService.readState(id);
+    const problem = after === lower(order.status) ? null : statusProblem(order, payment, after);
+    if (problem) throw new ShopError(problem, { code: 'status_not_allowed' });
     return callDatabase('set_order_status', { p_order_id: id, p_status: String(status).trim(), p_note: String(note || '') });
   }
 
-  static async deleteCodOrder(id) {
-    await callDatabase('delete_cod_order', { p_order_id: id });
-    return { id };
+  static async readState(id) {
+    const db = createAdminClient();
+    const [orders, payments] = await Promise.all([
+      db.from('orders').select('id, status, archived_at').eq('id', id).maybeSingle(),
+      db.from('payments').select('status, method').eq('order_id', id).order('id', { ascending: true }).limit(1).maybeSingle()
+    ]);
+    const error = orders.error || payments.error;
+    if (error) throw fromDatabase(error);
+    if (!orders.data) throw new ShopError('Order not found', { status: 404, code: 'missing' });
+    return { order: orders.data, payment: payments.data };
+  }
+
+  /** Puts a finished order away, or back in the list. Nothing of it is lost. */
+  static async setArchived(id, isArchived, by) {
+    const { order } = await OrdersService.readState(id);
+    if (isArchived && !FINISHED.includes(lower(order.status))) {
+      throw new ShopError('Only a delivered, cancelled or refunded order can be archived. Finish or cancel this order first.', { code: 'still_open' });
+    }
+    const { error } = await createAdminClient().from('orders')
+      .update({ archived_at: isArchived ? new Date().toISOString() : null, archived_by: isArchived ? by : null }).eq('id', id);
+    if (error) throw fromDatabase(error);
+    return { id, archived: isArchived };
   }
 }
 

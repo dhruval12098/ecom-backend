@@ -110,13 +110,16 @@ class CustomersService {
       if (error) throw new Error(`Database error: ${error.message}`);
       return data || [];
     };
-    const [addresses, orders, reviews, tickets] = await Promise.all([
+    const email = String(customer.email || '').toLowerCase();
+    const [addresses, orders, reviews, tickets, newsletter, codes] = await Promise.all([
       rows(db.from('customer_addresses').select('*').eq('customer_id', customer.id)),
       rows(db.from('orders').select('*').eq('customer_id', customer.id).order('id', { ascending: true })),
       rows(db.from('product_reviews').select('*').eq('customer_id', customer.id)),
       customer.auth_user_id
         ? rows(db.from('support_tickets').select('*').eq('user_id', customer.auth_user_id))
-        : []
+        : [],
+      rows(db.from('newsletter_subscribers').select('email, source, created_at').eq('email', email)),
+      rows(db.from('coupon_codes').select('code, expires_at, created_at').eq('email', email))
     ]);
     const [items, messages] = await Promise.all([
       orders.length ? rows(db.from('order_items').select('*').in('order_id', orders.map(({ id }) => id))) : [],
@@ -127,6 +130,8 @@ class CustomersService {
       addresses,
       orders: orders.map((order) => ({ ...order, items: items.filter((item) => item.order_id === order.id) })),
       reviews,
+      newsletter,
+      welcome_codes: codes,
       support: tickets.map((ticket) => ({ ...ticket, messages: messages.filter((message) => message.ticket_id === ticket.id) }))
     };
   }

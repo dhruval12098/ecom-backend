@@ -6,6 +6,7 @@ const parents = {
   product: ['products', { id: 1, subcategory_id: 1, name: 'Rice', slug: 'rice', price: 5 }],
   specialCategory: ['special_categories', { id: 1, name: 'Meals', slug: 'meals' }],
   specialSubcategory: ['special_subcategories', { id: 1, category_id: 1, name: 'Lunch', slug: 'lunch' }],
+  vatRate: ['vat_rates', { id: 1, name: 'Food', percentage: 6, is_default: true }],
   label: ['special_category_labels', { id: 1, category_id: 1, name: 'Hot' }]
 };
 const PRODUCT_PARENTS = ['category', 'subcategory', 'product'];
@@ -25,15 +26,15 @@ const forms = [
     notNumbers: ['categoryId', 'sortOrder'], invalid: { categoryId: 999 }
   },
   {
-    name: 'product', url: '/api/products', table: 'products', parents: ['category', 'subcategory'],
+    name: 'product', url: '/api/products', table: 'products', parents: ['category', 'subcategory', 'vatRate'],
     required: { subcategoryId: ['subcategory_id', 1], name: ['name', 'Tea'], slug: ['slug', 'tea'], price: ['price', 4.5] },
     optional: {
       description: ['description', 'Nice'], originalPrice: ['original_price', 6], imageUrl: ['image_url', image],
       discountPercentage: ['discount_percentage', '10%'], discountColor: ['discount_color', 'red'], inStock: ['in_stock', false],
-      stockQuantity: ['stock_quantity', 7], sku: ['sku', 'T-1'], taxPercent: ['tax_percent', 6],
+      stockQuantity: ['stock_quantity', 7], sku: ['sku', 'T-1'], vatRateId: ['vat_rate_id', 1],
       shippingMethod: ['shipping_method', 'standard'], status: ['status', 'draft'], weight: ['weight', '1kg'], origin: ['origin', 'India']
     },
-    notNumbers: ['subcategoryId', 'price', 'originalPrice', 'stockQuantity', 'taxPercent'], invalid: { subcategoryId: 999 }
+    notNumbers: ['subcategoryId', 'price', 'originalPrice', 'stockQuantity', 'vatRateId'], invalid: { subcategoryId: 999, vatRateId: 999, price: -1, stockQuantity: -3 }
   },
   {
     name: 'product variant', url: '/api/products/1/variants', updateUrl: (id) => `/api/products/variants/${id}`, table: 'product_variants', parents: PRODUCT_PARENTS,
@@ -60,7 +61,7 @@ const forms = [
     notNumbers: ['categoryId'], invalid: { categoryId: 999 }
   },
   {
-    name: 'special product', url: '/api/special-products', table: 'special_products', parents: ['specialCategory', 'specialSubcategory', 'label'],
+    name: 'special product', url: '/api/special-products', table: 'special_products', parents: ['specialCategory', 'specialSubcategory', 'label', 'vatRate'],
     required: { categoryId: ['category_id', 1], name: ['name', 'Thali'], price: ['price', 12.5] },
     optional: {
       subcategoryId: ['subcategory_id', 1], description: ['description', 'Fresh'], originalPrice: ['original_price', 15],
@@ -68,15 +69,15 @@ const forms = [
       imageUrl: ['image_url', image], preorder_only: ['preorder_only', false], order_start_date: ['order_start_date', '2027-01-04'],
       order_end_date: ['order_end_date', '2027-01-05'], pickup_day: ['pickup_day', 'Friday'], order_before_day: ['order_before_day', 'Thursday'],
       pickup_time: ['pickup_time', '18:00'], cutoff_time: ['cutoff_time', '10:00:00'], bulk_order_limit: ['bulk_order_limit', 20],
-      sort_order: ['sort_order', 2], status: ['status', 'inactive']
+      sort_order: ['sort_order', 2], status: ['status', 'inactive'], vatRateId: ['vat_rate_id', 1]
     },
-    notNumbers: ['categoryId', 'price', 'originalPrice', 'bulk_order_limit'], invalid: { categoryId: 999, status: 'maybe', order_start_date: 'soon' }
+    notNumbers: ['categoryId', 'price', 'originalPrice', 'bulk_order_limit'], invalid: { categoryId: 999, vatRateId: 999, price: -5, status: 'maybe', order_start_date: 'soon' }
   },
   {
     name: 'coupon', url: '/api/coupons', table: 'coupons',
     required: { code: ['code', 'SAVE10'], discountType: ['discount_type', 'percentage'], discountValue: ['discount_value', 10], expiryDate: ['expiry_date', '2027-01-01T00:00:00+00:00'] },
     optional: { usageLimit: ['usage_limit', 5], status: ['status', 'inactive'] },
-    notNumbers: ['discountValue', 'usageLimit'], invalid: { discountType: 'free', status: 'maybe', expiryDate: 'soon' }
+    notNumbers: ['discountValue', 'usageLimit'], invalid: { discountValue: 500, usageLimit: 0, discountType: 'free', status: 'maybe', expiryDate: 'soon' }
   },
   {
     name: 'scheduled price', url: '/api/scheduled-pricing', table: 'scheduled_pricing', parents: PRODUCT_PARENTS,
@@ -87,7 +88,8 @@ const forms = [
   {
     name: 'delivery zone', url: '/api/delivery-zones', table: 'delivery_zones',
     required: {},
-    optional: { country: ['country', 'belgium'], city: ['city', 'Gent'], postal_code: ['postal_code', '9000'], phase_label: ['phase_label', 'One'], conditional: ['conditional', 30], min_order_amount: ['min_order_amount', 20], delivery_fee: ['delivery_fee', 4.5], active: ['active', false] }
+    optional: { country: ['country', 'belgium'], city: ['city', 'Gent'], postal_code: ['postal_code', '9000'], phase_label: ['phase_label', 'One'], conditional: ['conditional', 30], min_order_amount: ['min_order_amount', 20], delivery_fee: ['delivery_fee', 4.5], active: ['active', false] },
+    invalid: { delivery_fee: -10, conditional: -1, min_order_amount: -1 }
   },
   {
     name: 'shipping rate', url: '/api/shipping-rates', table: 'shipping_rates',

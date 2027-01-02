@@ -84,7 +84,7 @@ test('the only public routes that change data are the expected ones', () => {
   assert.deepEqual(open, [
     'POST /api/admin-auth/login', 'POST /api/contact/messages', 'POST /api/coupons/validate',
     'POST /api/delivery-zones/validate', 'POST /api/guest-orders/request-otp', 'POST /api/guest-orders/verify',
-    'POST /api/orders', 'POST /api/orders/quote', 'POST /api/preview-links/open', 'POST /api/support/tickets', 'POST /api/worldline/webhook'
+    'POST /api/newsletter', 'POST /api/newsletter/leave', 'POST /api/orders', 'POST /api/orders/quote', 'POST /api/preview-links/open', 'POST /api/support/tickets', 'POST /api/worldline/webhook'
   ]);
 });
 

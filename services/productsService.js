@@ -1,8 +1,37 @@
 const { createAdminClient } = require('../supabase/config/supabaseClient');
 const { readAll } = require('../utils/readAll');
+const { readNumber } = require('../utils/readNumber');
+const { ShopError } = require('../utils/shopError');
+const { saveWithStock } = require('./stockService');
+const { VatRatesService } = require('./vatRatesService');
 
 /** A field the form does not send keeps its value. An empty one is cleared. */
 const keepOr = (value) => (value === undefined ? undefined : value || null);
+
+const PRICE = { max: 100_000 };
+const STOCK = { max: 100_000, isWhole: true };
+
+/** The amounts of a product form, checked. */
+const readAmounts = (data) => ({
+  price: readNumber(data.price, 'The price', PRICE),
+  original_price: data.originalPrice === undefined ? undefined : readNumber(data.originalPrice, 'The old price', { ...PRICE, isOptional: true })
+});
+
+/** Every product has its own web address. The same name somewhere else in the shop gets a number behind it. */
+const findFreeSlug = async (client, slug, subcategoryId, ownId = null) => {
+  for (let number = 1; number <= 50; number += 1) {
+    const candidate = number === 1 ? slug : `${slug}-${number}`;
+    let query = client.from('products').select('id, subcategory_id').eq('slug', candidate);
+    if (ownId !== null) query = query.neq('id', ownId);
+    const { data, error } = await query;
+    if (error) throw new Error(`Database error: ${error.message}`);
+    if (!data.length) return candidate;
+    if (data.some((row) => Number(row.subcategory_id) === Number(subcategoryId))) {
+      throw new ShopError('There is already a product with this name in this subcategory. Give it another name, for example with the pack size.', { code: 'double' });
+    }
+  }
+  throw new ShopError('There are too many products with this name. Choose another name.', { code: 'double' });
+};
 
 class ProductsService {
   /** What the product list of the admin shows, without descriptions and pictures of every product. */
@@ -132,7 +161,7 @@ class ProductsService {
       .from('products')
       .select('*')
       .eq('id', id)
-      .single();
+      .maybeSingle();
 
     if (error) {
       throw new Error(`Database error: ${error.message}`);
@@ -236,25 +265,26 @@ class ProductsService {
       throw new Error('Subcategory, name, slug, and price are required');
     }
 
+    const amounts = readAmounts(productData);
     const adminClient = createAdminClient();
+    const slug = await findFreeSlug(adminClient, productData.slug, productData.subcategoryId);
     const { data, error } = await adminClient
       .from('products')
       .insert({
         subcategory_id: productData.subcategoryId,
         name: productData.name,
-        slug: productData.slug,
+        slug,
         description: productData.description || null,
-        price: productData.price,
-        original_price: productData.originalPrice || null,
+        ...amounts,
         image_url: productData.imageUrl || null,
         discount_percentage: productData.discountPercentage || null,
         discount_color: productData.discountColor || null,
         rating: productData.rating || null,
         reviews: productData.reviews || null,
         in_stock: productData.inStock !== undefined ? productData.inStock : true,
-        stock_quantity: productData.stockQuantity || 0,
+        stock_quantity: readNumber(productData.stockQuantity || 0, 'The stock', STOCK),
         sku: productData.sku || null,
-        tax_percent: productData.taxPercent || null,
+        vat_rate_id: await VatRatesService.readChoice(productData.vatRateId),
         shipping_method: productData.shippingMethod || null,
         main_variant_id: productData.mainVariantId || null,
         status: productData.status || 'active',
@@ -276,39 +306,32 @@ class ProductsService {
       throw new Error('Subcategory, name, slug, and price are required');
     }
 
+    const amounts = readAmounts(productData);
     const adminClient = createAdminClient();
-    const { data, error } = await adminClient
-      .from('products')
-      .update({
-        subcategory_id: productData.subcategoryId,
-        name: productData.name,
-        slug: productData.slug,
-        description: productData.description || null,
-        price: productData.price,
-        original_price: productData.originalPrice || null,
-        image_url: productData.imageUrl || null,
-        discount_percentage: productData.discountPercentage || null,
-        discount_color: productData.discountColor || null,
-        rating: keepOr(productData.rating),
-        reviews: keepOr(productData.reviews),
-        in_stock: productData.inStock !== undefined ? productData.inStock : true,
-        stock_quantity: productData.stockQuantity || 0,
-        sku: productData.sku || null,
-        tax_percent: productData.taxPercent || null,
-        shipping_method: productData.shippingMethod || null,
-        main_variant_id: productData.mainVariantId || null,
-        status: productData.status || 'active',
-        weight: keepOr(productData.weight),
-        origin: keepOr(productData.origin),
-        updated_at: new Date().toISOString()
-      })
-      .eq('id', id)
-      .select()
-      .single();
-
-    if (error) {
-      throw new Error(`Database error: ${error.message}`);
-    }
+    const slug = await findFreeSlug(adminClient, productData.slug, productData.subcategoryId, id);
+    const vatRateId = await VatRatesService.readChoice(productData.vatRateId);
+    // A field that is not sent keeps its value: a short request never empties or publishes a product.
+    const data = await saveWithStock('products', id, {
+      subcategory_id: productData.subcategoryId,
+      name: productData.name,
+      slug,
+      description: keepOr(productData.description),
+      ...amounts,
+      image_url: keepOr(productData.imageUrl),
+      discount_percentage: keepOr(productData.discountPercentage),
+      discount_color: keepOr(productData.discountColor),
+      rating: keepOr(productData.rating),
+      reviews: keepOr(productData.reviews),
+      in_stock: productData.inStock,
+      sku: keepOr(productData.sku),
+      vat_rate_id: vatRateId,
+      shipping_method: keepOr(productData.shippingMethod),
+      main_variant_id: keepOr(productData.mainVariantId),
+      status: productData.status || undefined,
+      weight: keepOr(productData.weight),
+      origin: keepOr(productData.origin),
+      updated_at: new Date().toISOString()
+    }, productData);
 
     if (!data) {
       throw new Error('Product not found');
@@ -317,37 +340,14 @@ class ProductsService {
     return data;
   }
 
-  static async updateInventory(id, { stockQuantity, inStock, lowStockLevel }) {
-    if (stockQuantity === undefined || stockQuantity === null || Number.isNaN(Number(stockQuantity))) {
-      throw new Error('Stock quantity is required');
-    }
-
-    const adminClient = createAdminClient();
-    const normalizedStock = Number(stockQuantity);
-    const payload = {
-      stock_quantity: normalizedStock,
-      in_stock: inStock !== undefined ? Boolean(inStock) : normalizedStock > 0,
+  static async updateInventory(id, { stockQuantity, stockWas, inStock, lowStockLevel }) {
+    const stock = readNumber(stockQuantity, 'The stock', STOCK);
+    const data = await saveWithStock('products', id, {
+      in_stock: inStock !== undefined ? Boolean(inStock) : stock > 0,
+      low_stock_level: readNumber(lowStockLevel, 'The low stock level', { ...STOCK, isOptional: true }) ?? undefined,
       updated_at: new Date().toISOString()
-    };
-    if (lowStockLevel !== undefined && lowStockLevel !== null && !Number.isNaN(Number(lowStockLevel))) {
-      payload.low_stock_level = Number(lowStockLevel);
-    }
-
-    const { data, error } = await adminClient
-      .from('products')
-      .update(payload)
-      .eq('id', id)
-      .select()
-      .single();
-
-    if (error) {
-      throw new Error(`Database error: ${error.message}`);
-    }
-
-    if (!data) {
-      throw new Error('Product not found');
-    }
-
+    }, { stockQuantity: stock, stockWas });
+    if (!data) throw new Error('Product not found');
     return data;
   }
 

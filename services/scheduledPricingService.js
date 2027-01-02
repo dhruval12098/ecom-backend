@@ -7,6 +7,14 @@ const activeAt = (nowIso, columns = '*') => createAdminClient()
   .lte('start_at', nowIso)
   .gte('end_at', nowIso);
 
+const { readNumber } = require('../utils/readNumber');
+
+const readPrices = (payload) => ({
+  normal_price: readNumber(payload.normalPrice, 'The normal price', { above: 0, max: 100_000 }),
+  scheduled_price: readNumber(payload.scheduledPrice, 'The planned price', { above: 0, max: 100_000 }),
+  discount_percent: readNumber(payload.discountPercent, 'The discount', { max: 100, isOptional: true }) || null
+});
+
 class ScheduledPricingService {
   static async getActiveScheduleForProduct(productId, nowIso, variantId = null, options = {}) {
     const productType = String(options.productType || 'normal').toLowerCase();
@@ -125,9 +133,7 @@ class ScheduledPricingService {
         special_product_id: isSpecial ? payload.specialProductId : null,
         product_type: isSpecial ? 'special' : 'normal',
         variant_id: isSpecial ? null : payload.variantId || null,
-        normal_price: payload.normalPrice,
-        scheduled_price: payload.scheduledPrice,
-        discount_percent: payload.discountPercent || null,
+        ...readPrices(payload),
         schedule_type: payload.scheduleType || 'discount_campaign',
         start_at: payload.startAt,
         end_at: payload.endAt,
@@ -160,9 +166,7 @@ class ScheduledPricingService {
         special_product_id: isSpecial ? payload.specialProductId : null,
         product_type: isSpecial ? 'special' : 'normal',
         variant_id: isSpecial ? null : payload.variantId || null,
-        normal_price: payload.normalPrice,
-        scheduled_price: payload.scheduledPrice,
-        discount_percent: payload.discountPercent || null,
+        ...readPrices(payload),
         schedule_type: payload.scheduleType || 'discount_campaign',
         start_at: payload.startAt,
         end_at: payload.endAt,

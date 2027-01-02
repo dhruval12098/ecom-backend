@@ -1,4 +1,5 @@
 const { escapeHtml } = require('../utils/escapeHtml');
+const { vatOfOrder } = require('../utils/vat');
 
 /** What every mail and the invoice look like. Sending them is done in emailService.js. */
 class EmailTexts {
@@ -8,6 +9,19 @@ class EmailTexts {
       style: 'currency',
       currency: currency || 'USD'
     }).format(Number(amount));
+  }
+
+  static amountRow(label, amount, currency) {
+    return `<tr>
+      <td style="padding:8px 0; font-size:14px; color:#6b7280;">${label}</td>
+      <td style="padding:8px 0; text-align:right; font-size:14px; color:#111827;">${EmailTexts.formatCurrency(amount, currency)}</td>
+    </tr>`;
+  }
+
+  /** The VAT that is already inside the total, for each rate. */
+  static vatRows(order, items, currency) {
+    return vatOfOrder(order, items)
+      .map(({ rate, vat, net }) => EmailTexts.amountRow(`Including ${rate}% VAT (on ${EmailTexts.formatCurrency(net, currency)})`, vat, currency)).join('');
   }
 
   static formatDate(dateValue) {
@@ -145,10 +159,7 @@ class EmailTexts {
                           <td style="padding:8px 0; font-size:14px; color:#6b7280;">Shipping</td>
                           <td style="padding:8px 0; text-align:right; font-size:14px; color:#111827;">${EmailTexts.formatCurrency(order.shipping_fee, currency)}</td>
                         </tr>
-                        <tr>
-                          <td style="padding:8px 0; font-size:14px; color:#6b7280;">Tax</td>
-                          <td style="padding:8px 0; text-align:right; font-size:14px; color:#111827;">${EmailTexts.formatCurrency(order.tax_amount, currency)}</td>
-                        </tr>
+                        ${order.prices_include_vat ? '' : EmailTexts.amountRow('Tax', order.tax_amount, currency)}
                         ${order.discount_amount ? `
                         <tr>
                           <td style="padding:8px 0; font-size:14px; color:#6b7280;">Discount</td>
@@ -159,6 +170,7 @@ class EmailTexts {
                           <td style="padding:12px 0 0; font-size:16px; font-weight:700; color:#111827;">Total Due</td>
                           <td style="padding:12px 0 0; text-align:right; font-size:20px; font-weight:700; color:#111827;">${EmailTexts.formatCurrency(order.total_amount, currency)}</td>
                         </tr>
+                        ${EmailTexts.vatRows(order, items, currency)}
                       </table>
                     </td>
                   </tr>
@@ -324,10 +336,7 @@ class EmailTexts {
                                 <td style="padding:8px 0; font-size:14px; color:#6b7280;">Shipping</td>
                                 <td style="padding:8px 0; text-align:right; font-size:14px; color:#111827;">${EmailTexts.formatCurrency(order.shipping_fee, currency)}</td>
                               </tr>
-                              <tr>
-                                <td style="padding:8px 0; font-size:14px; color:#6b7280;">Tax</td>
-                                <td style="padding:8px 0; text-align:right; font-size:14px; color:#111827;">${EmailTexts.formatCurrency(order.tax_amount, currency)}</td>
-                              </tr>
+                              ${order.prices_include_vat ? '' : EmailTexts.amountRow('Tax', order.tax_amount, currency)}
                               ${order.discount_amount ? `
                               <tr>
                                 <td style="padding:8px 0; font-size:14px; color:#6b7280;">Discount</td>
@@ -338,6 +347,7 @@ class EmailTexts {
                                 <td style="padding:12px 0 0; font-size:16px; font-weight:700; color:#111827;">Total</td>
                                 <td style="padding:12px 0 0; text-align:right; font-size:18px; font-weight:700; color:#111827;">${EmailTexts.formatCurrency(order.total_amount, currency)}</td>
                               </tr>
+                        ${EmailTexts.vatRows(order, items, currency)}
                             </table>
                           </td>
                         </tr>
@@ -727,6 +737,26 @@ class EmailTexts {
       <ul>${rows.join('')}</ul>
       <p>You also see this list in the admin, under Activity Logs.</p>
     </div>`;
+  }
+
+  static buildWelcomeCodeEmail({ code, offer, expiresAt, shopUrl, leaveUrl, settings }) {
+    const storeName = settings?.store_name || 'Your Store';
+    const until = new Date(expiresAt).toLocaleDateString('en-GB', { timeZone: 'Europe/Brussels', day: 'numeric', month: 'long', year: 'numeric' });
+    const conditions = [offer.is_first_order && 'For your first order', `Use it until ${until}`, ...offer.conditions.filter((text) => !text.startsWith('Valid for')), 'Only with this email address'].filter(Boolean);
+    return `<!doctype html>
+      <html><head><meta charset="utf-8" /><meta name="viewport" content="width=device-width, initial-scale=1" /></head>
+        <body style="margin:0; padding:24px 12px; background:#f9fafb; font-family:Arial, sans-serif; color:#111827;">
+          <div style="max-width:560px; margin:0 auto; background:#ffffff; border:1px solid #e5e7eb; padding:32px;">
+            ${settings?.logo_url ? `<img src="${settings.logo_url}" alt="${storeName}" style="height:36px;" />` : `<strong style="font-size:20px;">${storeName}</strong>`}
+            <h2 style="margin:24px 0 8px;">Welcome! Here is your ${offer.discount} discount</h2>
+            <p style="margin:0 0 20px; color:#4b5563;">Type this code at the checkout, under “Coupon code”.</p>
+            <div style="border:1px dashed #266000; border-radius:8px; padding:16px; text-align:center; font-size:24px; font-weight:700; letter-spacing:2px;">${code}</div>
+            <ul style="margin:20px 0; padding-left:20px; color:#4b5563; font-size:14px; line-height:1.7;">${conditions.map((text) => `<li>${text}</li>`).join('')}</ul>
+            <p style="margin:0;"><a href="${shopUrl}" style="display:inline-block; background:#266000; color:#ffffff; padding:12px 24px; border-radius:8px; text-decoration:none; font-weight:700;">Go to the shop</a></p>
+            ${leaveUrl ? `<p style="margin:28px 0 0; font-size:12px; color:#6b7280;">You get this email because you joined our newsletter. <a href="${leaveUrl}" style="color:#6b7280;">No more emails</a></p>` : ''}
+          </div>
+        </body>
+      </html>`;
   }
 
   static buildGuestOrdersOtpEmail({ code, settings }) {

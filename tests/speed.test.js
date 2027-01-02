@@ -82,3 +82,14 @@ test('the stock page gets everything in one request', async () => {
   assert.deepEqual(json.data.find((product) => product.id === 3).variants.map((choice) => choice.name), ['250 g', 'Loose']);
   assert.equal((await api('GET', '/api/products/stock')).status, 401);
 });
+
+test('the list for cards and search leaves out the long texts and extra pictures, and nothing else', async () => {
+  const all = (await api('GET', '/api/categories')).json.data;
+  const cards = (await api('GET', '/api/categories?for=cards')).json.data;
+  const flat = (list) => list.flatMap((category) => category.subcategories.flatMap((sub) => sub.products));
+  assert.equal(flat(cards).length, flat(all).length);
+  for (const [index, product] of flat(all).entries()) {
+    const { description, imageGallery, origin, shippingMethod, ...rest } = product;
+    assert.deepEqual(flat(cards)[index], rest);
+  }
+});

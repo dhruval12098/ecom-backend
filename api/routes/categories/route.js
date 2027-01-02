@@ -1,4 +1,5 @@
 const express = require('express');
+const { readId } = require('../../../utils/readId');
 const { imageUpload } = require('../../../middleware/imageUpload');
 const { CategoriesService } = require('../../../services/categoriesService');
 const { CatalogService } = require('../../../services/catalogService');
@@ -38,7 +39,8 @@ router.get('/', async (req, res) => {
   try {
     const includeInactive = Boolean(req.admin) && String(req.query.includeInactive || '').toLowerCase() === 'true';
     const includeEmpty = String(req.query.includeEmpty || '').toLowerCase() === 'true';
-    const data = await CatalogService.getCatalog({ includeInactive, includeEmpty });
+    const isForCards = req.query.for === 'cards';
+    const data = await CatalogService.getCatalog({ includeInactive, includeEmpty, isForCards });
     const version = buildCategoriesVersion(data);
     res.json({
       success: true,
@@ -60,7 +62,8 @@ router.get('/meta', async (req, res) => {
   try {
     const includeInactive = Boolean(req.admin) && String(req.query.includeInactive || '').toLowerCase() === 'true';
     const includeEmpty = String(req.query.includeEmpty || '').toLowerCase() === 'true';
-    const data = await CatalogService.getCatalog({ includeInactive, includeEmpty });
+    const isForCards = req.query.for === 'cards';
+    const data = await CatalogService.getCatalog({ includeInactive, includeEmpty, isForCards });
     const version = buildCategoriesVersion(data);
     res.json({
       success: true,
@@ -97,7 +100,7 @@ router.post('/', async (req, res) => {
 // PUT /api/categories/:id - update category
 router.put('/:id', async (req, res) => {
   try {
-    const id = parseInt(req.params.id);
+    const id = readId(req.params.id);
     if (isNaN(id)) {
       return res.status(400).json({
         success: false,
@@ -130,7 +133,7 @@ router.put('/:id', async (req, res) => {
 // DELETE /api/categories/:id - delete category
 router.delete('/:id', async (req, res) => {
   try {
-    const id = parseInt(req.params.id);
+    const id = readId(req.params.id);
     if (isNaN(id)) {
       return res.status(400).json({
         success: false,

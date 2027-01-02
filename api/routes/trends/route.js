@@ -1,4 +1,5 @@
 const express = require('express');
+const { readId } = require('../../../utils/readId');
 const { TrendsService } = require('../../../services/trendsService');
 const router = express.Router();
 
@@ -71,7 +72,7 @@ router.get('/meta', async (req, res) => {
 // GET /api/trends/:id
 router.get('/:id', async (req, res) => {
   try {
-    const id = parseInt(req.params.id);
+    const id = readId(req.params.id);
     if (isNaN(id)) {
       return res.status(400).json({
         success: false,
@@ -122,7 +123,7 @@ router.post('/', async (req, res) => {
 // PUT /api/trends/:id
 router.put('/:id', async (req, res) => {
   try {
-    const id = parseInt(req.params.id);
+    const id = readId(req.params.id);
     if (isNaN(id)) {
       return res.status(400).json({
         success: false,
@@ -156,7 +157,7 @@ router.put('/:id', async (req, res) => {
 // DELETE /api/trends/:id
 router.delete('/:id', async (req, res) => {
   try {
-    const id = parseInt(req.params.id);
+    const id = readId(req.params.id);
     if (isNaN(id)) {
       return res.status(400).json({
         success: false,

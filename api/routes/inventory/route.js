@@ -1,4 +1,5 @@
 const express = require('express');
+const { readId } = require('../../../utils/readId');
 const { ProductsService } = require('../../../services/productsService');
 const router = express.Router();
 
@@ -14,7 +15,7 @@ router.post('/bulk', async (req, res) => {
 // PUT /api/inventory/:id
 router.put('/:id', async (req, res) => {
   try {
-    const id = parseInt(req.params.id);
+    const id = readId(req.params.id);
     if (isNaN(id)) {
       return res.status(400).json({
         success: false,
@@ -23,9 +24,10 @@ router.put('/:id', async (req, res) => {
       });
     }
 
-    const { stockQuantity, inStock, lowStockLevel } = req.body || {};
+    const { stockQuantity, stockWas, inStock, lowStockLevel } = req.body || {};
     const updated = await ProductsService.updateInventory(id, {
       stockQuantity,
+      stockWas,
       inStock,
       lowStockLevel
     });

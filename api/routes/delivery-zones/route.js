@@ -1,4 +1,5 @@
 const express = require('express');
+const { readId } = require('../../../utils/readId');
 const { DeliveryZonesService } = require('../../../services/deliveryZonesService');
 
 const router = express.Router();
@@ -44,7 +45,7 @@ router.post('/', async (req, res) => {
 // PUT /api/delivery-zones/:id
 router.put('/:id', async (req, res) => {
   try {
-    const id = parseInt(req.params.id);
+    const id = readId(req.params.id);
     if (isNaN(id)) {
       return res.status(400).json({
         success: false,

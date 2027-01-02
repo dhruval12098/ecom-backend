@@ -1,4 +1,5 @@
 const express = require('express');
+const { readId } = require('../../../utils/readId');
 const { imageUpload } = require('../../../middleware/imageUpload');
 const { FoundersService } = require('../../../services/foundersService');
 const router = express.Router();
@@ -42,7 +43,7 @@ router.post('/', async (req, res) => {
 // PUT /api/founders/:id - Update founder
 router.put('/:id', async (req, res) => {
   try {
-    const id = parseInt(req.params.id);
+    const id = readId(req.params.id);
     if (isNaN(id)) {
       return res.status(400).json({
         success: false,
@@ -76,7 +77,7 @@ router.put('/:id', async (req, res) => {
 // DELETE /api/founders/:id - Delete founder
 router.delete('/:id', async (req, res) => {
   try {
-    const id = parseInt(req.params.id);
+    const id = readId(req.params.id);
     if (isNaN(id)) {
       return res.status(400).json({
         success: false,

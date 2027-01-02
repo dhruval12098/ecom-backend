@@ -1,4 +1,5 @@
 const express = require('express');
+const { readId } = require('../../../utils/readId');
 const { HomepageSectionsService } = require('../../../services/homepageSectionsService');
 
 const router = express.Router();
@@ -30,6 +31,17 @@ router.get('/', async (req, res) => {
   }
 });
 
+// GET /api/homepage-sections/overview and /choices (admin)
+for (const [path, read] of [['/overview', HomepageSectionsService.getOverview], ['/choices', HomepageSectionsService.getChoices]]) {
+  router.get(path, async (req, res) => {
+    try {
+      res.json({ success: true, data: await read() });
+    } catch (error) {
+      res.status(500).json({ success: false, error: error.message, message: 'Failed to fetch the home sections' });
+    }
+  });
+}
+
 // POST /api/homepage-sections
 router.post('/', async (req, res) => {
   try {
@@ -55,7 +67,7 @@ router.post('/', async (req, res) => {
 // DELETE /api/homepage-sections/:id
 router.delete('/:id', async (req, res) => {
   try {
-    const id = parseInt(req.params.id);
+    const id = readId(req.params.id);
     if (isNaN(id)) {
       return res.status(400).json({
         success: false,

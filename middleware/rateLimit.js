@@ -42,6 +42,8 @@ const RULES = [
   ['POST /api/guest-orders/verify', [by.address, 30, 15 * MINUTE], [by.email(), 15, 15 * MINUTE]],
   ['POST /api/coupons/validate', [by.address, 30, 10 * MINUTE]],
   ['POST /api/contact/messages', [by.address, 10, 10 * MINUTE]],
+  ['POST /api/newsletter', [by.address, 10, 10 * MINUTE], [by.email(), 5, 15 * MINUTE]],
+  ['POST /api/newsletter/leave', [by.address, 20, 10 * MINUTE]],
   ['POST /api/support/tickets', [by.address, 10, 10 * MINUTE]],
   ['POST /api/support/tickets/[^/]+/messages', [by.address, 40, 10 * MINUTE]],
   ['POST /api/product-reviews', [by.address, 20, 10 * MINUTE]]

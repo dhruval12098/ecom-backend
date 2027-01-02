@@ -1,11 +1,13 @@
 const { createAdminClient } = require('../supabase/config/supabaseClient');
 
+const { readNumber } = require('../utils/readNumber');
+
 const SETTINGS_TABLE = 'store_settings';
 const SETTINGS_ID = 1;
 
 // The only settings a visitor's browser may see.
 const PUBLIC_FIELDS = [
-  'id', 'store_name', 'store_email', 'support_email', 'phone', 'address', 'tax_rate', 'currency_code',
+  'id', 'store_name', 'store_email', 'support_email', 'phone', 'address', 'currency_code',
   'maintenance_enabled', 'maintenance_message', 'shipping_note', 'home_hero_text_enabled',
   'home_hero_h1_text', 'delivery_schedule_enabled', 'order_accept_days', 'delivery_days',
   'delivery_time_window', 'delivery_time_blocks', 'logo_url', 'vat_number',
@@ -53,7 +55,9 @@ class SettingsService {
       support_email: hasOwn('support_email') ? payload.support_email : existing?.support_email,
       phone: hasOwn('phone') ? payload.phone : existing?.phone,
       address: hasOwn('address') ? payload.address : existing?.address,
-      tax_rate: hasOwn('tax_rate') ? payload.tax_rate : existing?.tax_rate,
+      cash_order_hours: hasOwn('cash_order_hours')
+        ? readNumber(payload.cash_order_hours, 'The number of hours', { min: 1, max: 720, isWhole: true, isOptional: true })
+        : existing?.cash_order_hours,
       currency_code: hasOwn('currency_code') ? payload.currency_code : existing?.currency_code,
       maintenance_enabled: hasOwn('maintenance_enabled') ? payload.maintenance_enabled : existing?.maintenance_enabled,
       maintenance_message: hasOwn('maintenance_message') ? payload.maintenance_message : existing?.maintenance_message,

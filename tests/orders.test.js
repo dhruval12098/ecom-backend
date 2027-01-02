@@ -15,15 +15,15 @@ const count = async (table) => (await db.rows(table)).length;
 
 const PRICES = [
   // [what, order, subtotal, delivery, tax, discount, total]
-  ['delivery fee and shop tax', {}, 20, 2.5, 1.2, 0, 23.7],
-  ['free delivery from the zone amount', { items: [{ product_id: 1, quantity: 3 }] }, 30, 0, 1.8, 0, 31.8],
-  ['a category that does not count for free delivery', { items: [{ product_id: 4, quantity: 1 }] }, 30, 2.5, 1.8, 0, 34.3],
-  ['only free-delivery products', { items: [{ product_id: 5, quantity: 2 }] }, 6, 0, 0.36, 0, 6.36],
-  ['a product with its own tax', { items: [{ product_id: 2, quantity: 1 }] }, 80, 0, 16.8, 0, 96.8],
-  ['the price of an option', { items: [{ product_id: 3, variant_id: 1, quantity: 1 }] }, 7.35, 2.5, 0.44, 0, 10.29],
-  ['a percentage coupon', { coupon_code: 'ten' }, 20, 2.5, 1.08, 2, 21.58],
+  ['delivery fee and the default VAT rate', {}, 20, 2.5, 1.13, 0, 22.5],
+  ['free delivery from the zone amount', { items: [{ product_id: 1, quantity: 3 }] }, 30, 0, 1.7, 0, 30],
+  ['a category that does not count for free delivery', { items: [{ product_id: 4, quantity: 1 }] }, 30, 2.5, 1.7, 0, 32.5],
+  ['only free-delivery products', { items: [{ product_id: 5, quantity: 2 }] }, 6, 0, 0.34, 0, 6],
+  ['a product with its own VAT rate', { items: [{ product_id: 2, quantity: 1 }] }, 80, 0, 13.88, 0, 80],
+  ['the price of an option', { items: [{ product_id: 3, variant_id: 1, quantity: 1 }] }, 7.35, 2.5, 0.42, 0, 9.85],
+  ['a percentage coupon', { coupon_code: 'ten' }, 20, 2.5, 1.02, 2, 20.5],
   ['a coupon bigger than the order', { coupon_code: 'FIXED', address_postal_code: null, address_city: null, items: [{ product_id: 1, product_type: 'special', quantity: 1 }], ...cash }, 14.5, 0, 0, 14.5, 0],
-  ['a meal for pickup', { address_street: '', address_city: '', address_postal_code: '', items: [{ product_id: 1, is_special: true, quantity: 2 }] }, 29, 0, 1.74, 0, 30.74]
+  ['a meal for pickup', { address_street: '', address_city: '', address_postal_code: '', items: [{ product_id: 1, is_special: true, quantity: 2 }] }, 29, 0, 1.64, 0, 29]
 ];
 for (const [name, over, subtotal, shipping, tax, discount, total] of PRICES) {
   test(`price: ${name}`, async () => {
@@ -38,7 +38,7 @@ for (const [name, over, subtotal, shipping, tax, discount, total] of PRICES) {
 test('price: a running sale price is used, an ended one is not', async () => {
   const sale = { product_id: 1, normal_price: 10, scheduled_price: 6, status: 'active', start_at: '2020-01-01', end_at: '2099-01-01' };
   await db.seed('scheduled_pricing', [sale]);
-  assert.equal((await place({ total_amount: 15.22 })).items[0].unit_price, 6);
+  assert.equal((await place({ total_amount: 14.5 })).items[0].unit_price, 6);
   await shop.sql("update scheduled_pricing set end_at = '2021-01-01'");
   assert.equal((await place()).items[0].unit_price, 10);
 });
@@ -60,7 +60,7 @@ const REFUSED = [
   ['a meal together with groceries', { items: [{ product_id: 1, quantity: 1 }, { product_id: 1, is_special: true, quantity: 1 }] }],
   ['too many of one meal', { items: [{ product_id: 1, is_special: true, quantity: 6 }] }],
   ['an address without delivery', { address_postal_code: '1000', address_city: 'Brussel' }],
-  ['less than the zone minimum', { items: [{ product_id: 5, quantity: 1 }], total_amount: 3.18 }],
+  ['less than the zone minimum', { items: [{ product_id: 5, quantity: 1 }], total_amount: 3 }],
   ['an unknown coupon', { coupon_code: 'NOPE' }],
   ['a wildcard as coupon', { coupon_code: '%' }],
   ['an ended coupon', { coupon_code: 'OLD' }],
@@ -82,8 +82,8 @@ for (const [name, over] of REFUSED) {
 
 test('a price change tells the shopper the new total', async () => {
   const { status, json } = await post({ total_amount: 20 });
-  assert.deepEqual([status, json.code, json.data.total_amount], [409, 'price_changed', 23.7]);
-  assert.match(json.error, /23\.70/);
+  assert.deepEqual([status, json.code, json.data.total_amount], [409, 'price_changed', 22.5]);
+  assert.match(json.error, /22\.50/);
 });
 
 test('meals follow their order dates, days and closing time in Belgian time', async () => {
@@ -108,7 +108,7 @@ test('a shopper cannot set status, payment result, owner, number, name or price'
   });
   assert.deepEqual([order.status, order.coupon_id, order.reserved, order.items[0].product_name], ['Pending', null, true, 'Rice']);
   assert.ok(order.order_number !== '222' && order.order_code !== 'X');
-  assert.deepEqual([order.payment.status, order.payment.transaction_id, order.payment.amount], ['Pending', null, 23.7]);
+  assert.deepEqual([order.payment.status, order.payment.transaction_id, order.payment.amount], ['Pending', null, 22.5]);
 });
 
 test('only the buyer\'s pass opens a guest order', async () => {
@@ -128,7 +128,7 @@ test('a logged-in order belongs to that customer, and a shared phone does not mi
 });
 
 test('placing an order holds stock and coupon, cancelling gives both back once', async () => {
-  const order = await place({ coupon_code: 'TEN', total_amount: 21.58, ...cash });
+  const order = await place({ coupon_code: 'TEN', total_amount: 20.5, ...cash });
   assert.deepEqual([await stock(), await used()], [8, 1]);
   await setStatus(order, 'Confirmed');
   await setStatus(order, 'Preparing');
@@ -141,13 +141,13 @@ test('placing an order holds stock and coupon, cancelling gives both back once',
 });
 
 test('stock follows the option, or the product when the option has no stock of its own', async () => {
-  await place({ items: [{ product_id: 3, variant_id: 1, quantity: 2 }], total_amount: 18.08 });
-  await place({ items: [{ product_id: 3, variant_id: 2, quantity: 2 }], total_amount: 13.1 });
+  await place({ items: [{ product_id: 3, variant_id: 1, quantity: 2 }], total_amount: 17.2 });
+  await place({ items: [{ product_id: 3, variant_id: 2, quantity: 2 }], total_amount: 12.5 });
   assert.deepEqual([(await one('product_variants', 1)).stock_quantity, (await one('product_variants', 2)).stock_quantity, await stock(3)], [1, null, 3]);
 });
 
 test('a meal never touches the stock of the grocery with the same number', async () => {
-  const meal = await place({ items: [{ product_id: 1, is_special: true, quantity: 2 }], total_amount: 30.74 });
+  const meal = await place({ items: [{ product_id: 1, is_special: true, quantity: 2 }], total_amount: 29 });
   assert.equal(await stock(), 10);
   await setStatus(meal, 'Cancelled');
   assert.equal(await stock(), 10);
@@ -161,14 +161,14 @@ test('delivered goods do not return to the shelf when the order is cancelled lat
 });
 
 test('the last item goes to one buyer and shows as sold out', async () => {
-  const last = { items: [{ product_id: 2, quantity: 1 }], total_amount: 96.8 };
+  const last = { items: [{ product_id: 2, quantity: 1 }], total_amount: 80 };
   const answers = await Promise.all([post(last), post(last), post(last)]);
   assert.deepEqual(answers.map((a) => a.status).filter((s) => s === 201).length, 1);
   assert.deepEqual([await stock(2), (await one('products', 2)).in_stock, await count('orders')], [0, false, 1]);
 });
 
 test('a one-use coupon works for one of two orders at the same moment', async () => {
-  const order = { coupon_code: 'TEN', total_amount: 21.58 };
+  const order = { coupon_code: 'TEN', total_amount: 20.5 };
   const answers = await Promise.all([post(order), post(order)]);
   assert.equal(answers.filter((a) => a.status === 201).length, 1);
   assert.deepEqual([await used(), await count('orders')], [1, 1]);
@@ -177,7 +177,7 @@ test('a one-use coupon works for one of two orders at the same moment', async ()
 test('a failure halfway leaves nothing behind', async () => {
   await shop.sql('alter table payments add constraint broken check (amount < 0)');
   try {
-    assert.equal((await post({ coupon_code: 'TEN', total_amount: 21.58 })).status, 500);
+    assert.equal((await post({ coupon_code: 'TEN', total_amount: 20.5 })).status, 500);
   } finally {
     await shop.sql('alter table payments drop constraint broken');
   }
@@ -220,14 +220,11 @@ test('an unknown status or order is refused', async () => {
   assert.equal((await setStatus({ id: 999 }, 'Confirmed')).status, 404);
 });
 
-test('cash orders: marked paid once, and deleting an open one gives stock back', async () => {
-  const [order, card] = [await place(cash), await place()];
+test('cash orders are marked paid once', async () => {
+  const order = await place(cash);
   const mark = () => api('POST', `/api/payments/${order.id}/mark-paid-cod`, { token: adminToken });
   await Promise.all([mark(), mark()]);
   assert.deepEqual([await shop.state(order), await emails('order_confirmation')], ['pending/paid', 1]);
-  const remove = ({ id }) => api('DELETE', `/api/orders/${id}`, { token: adminToken });
-  assert.deepEqual([(await remove(order)).status, (await remove(card)).status, (await remove(order)).status], [200, 409, 404]);
-  assert.deepEqual([await count('orders'), await stock()], [1, 8]);
 });
 
 test('the browser keys cannot call the order functions', async () => {

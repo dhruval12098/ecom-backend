@@ -1,4 +1,5 @@
 const express = require('express');
+const { readId } = require('../../../utils/readId');
 const { ScheduledPricingService } = require('../../../services/scheduledPricingService');
 const router = express.Router();
 
@@ -97,7 +98,7 @@ router.get('/', async (req, res) => {
 // GET /api/scheduled-pricing/:id
 router.get('/:id', async (req, res) => {
   try {
-    const id = parseInt(req.params.id);
+    const id = readId(req.params.id);
     if (isNaN(id)) {
       return res.status(400).json({
         success: false,
@@ -149,7 +150,7 @@ router.post('/', async (req, res) => {
 // PUT /api/scheduled-pricing/:id
 router.put('/:id', async (req, res) => {
   try {
-    const id = parseInt(req.params.id);
+    const id = readId(req.params.id);
     if (isNaN(id)) {
       return res.status(400).json({
         success: false,
@@ -183,7 +184,7 @@ router.put('/:id', async (req, res) => {
 // DELETE /api/scheduled-pricing/:id
 router.delete('/:id', async (req, res) => {
   try {
-    const id = parseInt(req.params.id);
+    const id = readId(req.params.id);
     if (isNaN(id)) {
       return res.status(400).json({
         success: false,

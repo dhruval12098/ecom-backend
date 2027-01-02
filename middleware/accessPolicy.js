@@ -23,6 +23,7 @@ const RULES = [
   ['GET', `/api/products/slug/${SLUG}`, 'public'],
   ['GET', `/api/products/${ID}(/variants)?`, 'public'],
   ['GET', '/api/menu', 'public'],
+  ['GET', '/api/deals', 'public'],
   ['GET', '/api/scheduled-pricing/active(-all)?', 'public'],
   ['GET', '/api/product-reviews(/public)?', 'public'],
   ['GET', '/api/homepage-sections', 'public'],
@@ -42,6 +43,7 @@ const RULES = [
   ['POST', '/api/delivery-zones/validate', 'public'],
   ['POST', '/api/coupons/validate', 'public'],
   ['POST', '/api/contact/messages', 'public'],
+  ['POST', '/api/newsletter(/leave)?', 'public'],
   ['POST', '/api/support/tickets', 'public'],
   ['POST', '/api/guest-orders/(request-otp|verify)', 'public'],
   ['POST', '/api/orders(/quote)?', 'public'],
@@ -75,6 +77,8 @@ const RULES = [
 
   // Money, shop settings and logins
   ['POST', '/api/worldline/refund', 'owner'],
+  ['POST', `/api/orders/${ID}/archive`, 'owner'],
+  ['(POST|PUT|DELETE)', `/api/vat-rates(/${ID})?`, 'owner'],
   ['PUT', '/api/settings', 'owner'],
   ['POST', '/api/settings/test-smtp', 'owner'],
   ['(POST|PUT)', `/api/(delivery-zones|shipping-rates)(/${ID})?`, 'owner'],

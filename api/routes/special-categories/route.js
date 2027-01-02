@@ -1,4 +1,5 @@
 const express = require('express');
+const { readId } = require('../../../utils/readId');
 const { SpecialCategoriesService } = require('../../../services/specialCategoriesService');
 const { imageUpload } = require('../../../middleware/imageUpload');
 const router = express.Router();
@@ -73,7 +74,7 @@ router.post('/', async (req, res) => {
 // PUT /api/special-categories/:id
 router.put('/:id', async (req, res) => {
   try {
-    const id = parseInt(req.params.id);
+    const id = readId(req.params.id);
     if (isNaN(id)) {
       return res.status(400).json({
         success: false,
@@ -106,7 +107,7 @@ router.put('/:id', async (req, res) => {
 // DELETE /api/special-categories/:id
 router.delete('/:id', async (req, res) => {
   try {
-    const id = parseInt(req.params.id);
+    const id = readId(req.params.id);
     if (isNaN(id)) {
       return res.status(400).json({
         success: false,
@@ -120,7 +121,7 @@ router.delete('/:id', async (req, res) => {
       message: 'Special category deleted successfully'
     });
   } catch (error) {
-    res.status(500).json({
+    res.status(error.status || 500).json({
       success: false,
       error: error.message || 'Internal server error',
       message: 'Failed to delete special category'

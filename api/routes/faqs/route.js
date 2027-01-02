@@ -5,7 +5,7 @@ const router = express.Router();
 // GET /api/faqs?published=true
 router.get('/', async (req, res) => {
   try {
-    const publishedOnly = String(req.query.published || '').toLowerCase() === 'true';
+    const publishedOnly = !req.admin || String(req.query.published || '').toLowerCase() === 'true';
     const faqs = await FaqsService.getAllFaqs({ publishedOnly });
     res.json({
       success: true,

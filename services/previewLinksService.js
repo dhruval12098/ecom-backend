@@ -1,5 +1,6 @@
 const crypto = require('crypto');
 const { createAdminClient } = require('../supabase/config/supabaseClient');
+const { shopAddress } = require('../utils/shopAddress');
 const { ShopError } = require('../utils/shopError');
 
 const HOUR = 60 * 60 * 1000;
@@ -17,7 +18,6 @@ const read = async (query) => {
   if (error) throw new Error(`Database error: ${error.message}`);
   return data;
 };
-const shopAddress = () => new URL(process.env.WORLDLINE_RETURN_URL || 'http://localhost:3000').origin;
 
 /** Lets the owner look at the shop while it is closed for everyone else. */
 class PreviewLinksService {

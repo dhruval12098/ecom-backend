@@ -1,4 +1,5 @@
 const { createAdminClient } = require('../supabase/config/supabaseClient');
+const { readEmail, readText } = require('../utils/readText');
 
 class ContactService {
   static async getContactInfo() {
@@ -73,11 +74,11 @@ class ContactService {
     const { data, error } = await adminClient
       .from('contact_messages')
       .insert({
-        name: message.name,
-        email: message.email,
-        phone: message.phone || null,
-        subject: message.subject,
-        message: message.message
+        name: readText(message.name, 'The name', 200),
+        email: readEmail(message.email),
+        phone: readText(message.phone, 'The phone number', 50),
+        subject: readText(message.subject, 'The subject', 300),
+        message: readText(message.message, 'The message', 5000)
       })
       .select()
       .single();

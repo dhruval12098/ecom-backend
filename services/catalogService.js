@@ -16,7 +16,9 @@ class CatalogService {
     }));
   }
 
+  /** `isForCards`: without the long texts and extra pictures, for search and lists. Less than half the size. */
   static async getCatalog(options = {}) {
+    const isForCards = options.isForCards === true;
     const includeInactive = options.includeInactive === true;
     const includeEmpty = options.includeEmpty === true;
     const adminClient = createAdminClient();
@@ -25,7 +27,7 @@ class CatalogService {
         adminClient.from('categories').select('*').order('sort_order', { ascending: true }).order('id', { ascending: true }),
         adminClient.from('subcategories').select('*').order('sort_order', { ascending: true }).order('id', { ascending: true }),
         adminClient.from('products').select('*').order('id', { ascending: true }),
-        adminClient.from('product_images').select('*').order('sort_order', { ascending: true }).order('id', { ascending: true }),
+        isForCards ? { data: [] } : adminClient.from('product_images').select('*').order('sort_order', { ascending: true }).order('id', { ascending: true }),
         adminClient.from('product_variants').select('*').order('sort_order', { ascending: true }).order('id', { ascending: true })
       ]);
 
@@ -37,12 +39,20 @@ class CatalogService {
     const normalizeStatus = (value) => String(value || '').toLowerCase().trim();
     const isActiveStatus = (value) => normalizeStatus(value) === 'active';
 
+    const perProduct = (rows) => {
+      const lists = new Map();
+      for (const row of rows) lists.set(row.product_id, [...(lists.get(row.product_id) || []), row]);
+      return (id) => lists.get(id) || [];
+    };
+    const imagesOf = perProduct(productImages);
+    const variantsOf = perProduct(variants);
+
     const filteredProducts = includeInactive ? products : products.filter(p => isActiveStatus(p.status));
     const productsBySub = new Map();
     filteredProducts.forEach(product => {
       const list = productsBySub.get(product.subcategory_id) || [];
-      const gallery = productImages.filter(img => img.product_id === product.id).map(img => img.image_url);
-      const productVariants = variants.filter(v => v.product_id === product.id).map(v => ({
+      const gallery = imagesOf(product.id).map(img => img.image_url);
+      const productVariants = variantsOf(product.id).map(v => ({
         id: v.id,
         name: v.name,
         type: v.type,
@@ -62,19 +72,15 @@ class CatalogService {
         imageUrl: product.image_url,
         discountPercentage: product.discount_percentage,
         discountColor: product.discount_color,
-        description: product.description,
+        ...(isForCards ? {} : { description: product.description, origin: product.origin, shippingMethod: product.shipping_method, imageGallery: gallery }),
         rating: product.rating,
         reviews: product.reviews,
         inStock: product.in_stock,
         stockQuantity: product.stock_quantity,
         sku: product.sku,
-        taxPercent: product.tax_percent,
-        shippingMethod: product.shipping_method,
         mainVariantId: product.main_variant_id,
         status: product.status,
         weight: product.weight,
-        origin: product.origin,
-        imageGallery: gallery,
         variants: productVariants
       });
       productsBySub.set(product.subcategory_id, list);

@@ -3,7 +3,7 @@
 // - Each server copy keeps it for CATALOG_CACHE_SECONDS, and visitors who ask at the same time share one database read.
 // An admin always gets fresh data. Orders never use this: prices and stock are read again when an order is placed.
 const PATHS = new RegExp(`^/api/(${[
-  'menu', 'hero-slides(/meta)?', 'trends(/meta)?', 'categories(/meta)?', 'subcategories', 'special-(categories|subcategories|category-labels)',
+  'menu', 'deals', 'hero-slides(/meta)?', 'trends(/meta)?', 'categories(/meta)?', 'subcategories', 'special-(categories|subcategories|category-labels)',
   'special-products(/\\d+)?', 'products/(slug/[^/]+|\\d+(/variants)?)', 'scheduled-pricing/active(-all)?', 'product-reviews/public',
   'homepage-sections', 'homepage-section-defs', 'announcement-bar(/meta)?', 'about-story', 'founders', 'leadership', 'contact/info', 'faqs',
   'docs(/[^/]+)?', 'shipping-rates', 'delivery-zones', 'settings'

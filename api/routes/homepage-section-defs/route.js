@@ -1,4 +1,5 @@
 const express = require('express');
+const { readId } = require('../../../utils/readId');
 const { HomepageSectionDefsService } = require('../../../services/homepageSectionDefsService');
 
 const router = express.Router();
@@ -33,7 +34,7 @@ router.post('/', async (req, res) => {
       message: 'Homepage section definition saved successfully'
     });
   } catch (error) {
-    res.status(400).json({
+    res.status(error.status || 400).json({
       success: false,
       error: error.message || 'Internal server error',
       message: 'Failed to save homepage section definition'
@@ -44,7 +45,7 @@ router.post('/', async (req, res) => {
 // DELETE /api/homepage-section-defs/:id
 router.delete('/:id', async (req, res) => {
   try {
-    const id = parseInt(req.params.id);
+    const id = readId(req.params.id);
     if (isNaN(id)) {
       return res.status(400).json({
         success: false,

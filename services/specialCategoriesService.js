@@ -1,4 +1,5 @@
 const { createAdminClient } = require('../supabase/config/supabaseClient');
+const { deleteWithoutProducts } = require('./deletedProductsService');
 const { slugify } = require('../utils/slugify');
 
 const normalizeStatus = (value) => String(value || '').toLowerCase().trim();
@@ -123,15 +124,7 @@ class SpecialCategoriesService {
   }
 
   static async deleteSpecialCategory(id) {
-    const adminClient = createAdminClient();
-    const { error } = await adminClient
-      .from('special_categories')
-      .delete()
-      .eq('id', id);
-
-    if (error) {
-      throw new Error(`Database error: ${error.message}`);
-    }
+    await deleteWithoutProducts('special_categories', id, 'meals');
   }
 
   static async uploadImage(fileBuffer, fileName, contentType) {

@@ -1,25 +1,22 @@
 // Works out what an order costs from the database. The browser only says what it wants to buy.
 // The cart and checkout show the result of quote(), and priceOrder() charges by the same sums.
 const { createAdminClient } = require('../supabase/config/supabaseClient');
+const { applyCoupon } = require('./couponRules');
 const { CouponsService } = require('./couponsService');
 const { DeliveryZonesService } = require('./deliveryZonesService');
 const { ScheduledPricingService } = require('./scheduledPricingService');
 const { SettingsService } = require('./settingsService');
+const { VatRatesService } = require('./vatRatesService');
+const { includedVat } = require('../utils/vat');
+const { isEmpty, isNumber, priceNow, toAmount, toCents } = require('../utils/prices');
 const { ShopError } = require('../utils/shopError');
 
 const MAX_QUANTITY = 1000;
 const MAX_LINES = 200;
-const DEFAULT_TAX_RATE = 5;
 
 const refuse = (message, code) => {
   throw new ShopError(message, { status: 400, code });
 };
-const isEmpty = (value) => value === undefined || value === null || value === '';
-const isNumber = (value) => !isEmpty(value) && Number.isFinite(Number(value));
-// The small addition keeps 1.005 from being stored as 1.00499… and rounded down.
-const toCents = (amount) => Math.round(Number(amount || 0) * 100 + 1e-7);
-const toAmount = (cents) => cents / 100;
-
 const isActive = (row) => !row.status || String(row.status).toLowerCase() === 'active';
 
 const readLines = (items) => {
@@ -103,12 +100,12 @@ const orderReads = {
   }
 };
 
-const priceLines = async (lines, now, shopRate, getSchedules) => {
+const priceLines = async (lines, now, rateOf, getSchedules) => {
   const normal = lines.filter((line) => line.type === 'normal');
   const [products, variants, meals, schedules] = await Promise.all([
     readRows(
       'products',
-      'id, name, slug, price, original_price, image_url, weight, status, in_stock, stock_quantity, tax_percent, shipping_method, subcategory_id',
+      'id, name, slug, price, original_price, image_url, weight, status, in_stock, stock_quantity, vat_rate_id, shipping_method, subcategory_id',
       normal.map((l) => l.productId)
     ),
     readRows('product_variants', 'id, product_id, name, price, original_price, stock_quantity', normal.map((l) => l.variantId)),
@@ -125,8 +122,7 @@ const priceLines = async (lines, now, shopRate, getSchedules) => {
     }
     const variant = line.variantId ? variants.get(line.variantId) : null;
     const plan = schedules[index];
-    const unitCents = toCents(plan?.scheduled_price ?? variant?.price ?? product.price);
-    const normalCents = toCents(plan?.normal_price ?? (variant || product).original_price);
+    const { unitCents, normalCents } = priceNow({ price: variant?.price ?? product.price, original_price: (variant || product).original_price }, plan);
     const stock = isMeal ? Infinity : Math.max(0, Number(variant?.stock_quantity ?? product.stock_quantity ?? 0));
     const limit = isMeal && Number(product.bulk_order_limit) > 0 ? Number(product.bulk_order_limit) : Infinity;
 
@@ -157,31 +153,26 @@ const priceLines = async (lines, now, shopRate, getSchedules) => {
       problem,
       most: Math.min(stock, limit),
       unitCents,
-      normalCents: normalCents > unitCents ? normalCents : null,
+      normalCents,
       totalCents: unitCents * line.quantity,
-      taxRate: isMeal || !isNumber(product.tax_percent) ? shopRate : Number(product.tax_percent),
+      taxRate: rateOf(product.vat_rate_id),
       freeShipping: String(product.shipping_method || '').toLowerCase() === 'free',
       categoryId: isMeal ? null : Number(subcategories.get(Number(product.subcategory_id))?.category_id) || null
     };
   });
 };
 
-const findCoupon = async (code, now) => {
+const findCoupon = async (code, email, customerId, now) => {
   if (!code) return {};
   const coupon = await CouponsService.findByCode(code);
   const refused = (message) => ({ problem: { message, code: 'coupon' } });
   if (!coupon) return refused('Coupon not found');
   if (String(coupon.status).toLowerCase() !== 'active') return refused('Coupon is not active');
+  if (coupon.starts_at && new Date(coupon.starts_at) > now) return refused('This code is not valid yet');
   if (coupon.expiry_date && new Date(coupon.expiry_date) < now) return refused('Coupon expired');
-  if (coupon.usage_limit !== null && coupon.used_count >= coupon.usage_limit) return refused('Coupon usage limit reached');
-  return { coupon };
-};
-
-const discountOf = (coupon, subtotal) => {
-  const value = Number(coupon?.discount_value || 0);
-  if (!(value > 0)) return 0;
-  const cents = String(coupon.discount_type).toLowerCase() === 'fixed' ? toCents(value) : Math.round((subtotal * value) / 100 + 1e-7);
-  return Math.min(subtotal, cents);
+  if (isNumber(coupon.usage_limit) && coupon.used_count >= coupon.usage_limit) return refused('Coupon usage limit reached');
+  const message = await CouponsService.personProblem(coupon, email, customerId);
+  return message ? refused(message) : { coupon };
 };
 
 /** What delivery to this address costs, and what is still missing for free delivery or for an order at all. */
@@ -217,30 +208,31 @@ const priceDelivery = async (lines, address, settings, basket, getDeliveryZone) 
 };
 
 /** All sums and everything that stops this order. Products that are sold out are left out of the sums. */
-const assess = async ({ items, couponCode, address }, now, { getSchedules, getDeliveryZone }) => {
+const assess = async ({ items, couponCode, address, email, customerId }, now, { getSchedules, getDeliveryZone }) => {
   const wanted = readLines(items);
   const isPickup = wanted.every((line) => line.type === 'special');
   const isMixed = !isPickup && wanted.some((line) => line.type === 'special');
-  const settings = await SettingsService.getSettings();
-  const shopRate = isNumber(settings?.tax_rate) ? Number(settings.tax_rate) : DEFAULT_TAX_RATE;
-  const [all, { coupon = null, problem: couponProblem = null }] = await Promise.all([
-    priceLines(wanted, now, shopRate, getSchedules),
-    findCoupon(couponCode, now)
+  const [settings, rateOf] = await Promise.all([SettingsService.getSettings(), VatRatesService.reader()]);
+  const [all, found] = await Promise.all([
+    priceLines(wanted, now, rateOf, getSchedules),
+    findCoupon(couponCode, email, customerId, now)
   ]);
 
   const lines = all.filter((line) => line.sellable);
   const subtotal = lines.reduce((sum, line) => sum + line.totalCents, 0);
-  const discount = discountOf(coupon, subtotal);
+  const { discount = 0, eligible = 0, note: couponNote = null, problem: cartProblem = null } = found.coupon ? await applyCoupon(found.coupon, lines) : {};
+  const coupon = cartProblem ? null : found.coupon ?? null;
+  const couponProblem = cartProblem ? { message: cartProblem, code: 'coupon' } : found.problem;
   const delivery = isPickup || isMixed || !address || !lines.length
     ? null
     : await priceDelivery(lines, address, settings, subtotal - discount, getDeliveryZone);
 
-  const taxes = new Map();
-  for (const line of lines) {
-    const taxable = subtotal ? line.totalCents - discount * (line.totalCents / subtotal) : 0;
-    taxes.set(line.taxRate, (taxes.get(line.taxRate) || 0) + (taxable * line.taxRate) / 100);
-  }
-  const tax = Math.round([...taxes.values()].reduce((sum, amount) => sum + amount, 0) + 1e-7);
+  // The discount lowers the VAT of the lines it is for. Prices include VAT, so this is a part of the total and is never added to it. Delivery has no VAT of its own here.
+  const { ofLines, ofRates: taxes } = includedVat(lines.map((line) => ({
+    cents: line.totalCents - (line.counts && eligible ? discount * (line.totalCents / eligible) : 0), rate: line.taxRate
+  })));
+  lines.forEach((line, index) => { line.vatCents = ofLines[index]; });
+  const tax = ofLines.reduce((sum, cents) => sum + cents, 0);
   const shipping = delivery?.feeCents || 0;
 
   const problems = [
@@ -251,13 +243,13 @@ const assess = async ({ items, couponCode, address }, now, { getSchedules, getDe
   ].filter(Boolean);
 
   return {
-    all, isPickup, isMixed, coupon, delivery, taxes, problems,
+    all, isPickup, isMixed, coupon, couponNote, delivery, taxes, problems,
     totals: {
       subtotal: toAmount(subtotal),
       shipping_fee: toAmount(shipping),
       tax_amount: toAmount(tax),
       discount_amount: toAmount(discount),
-      total_amount: toAmount(subtotal - discount + shipping + tax)
+      total_amount: toAmount(subtotal - discount + shipping)
     }
   };
 };
@@ -266,8 +258,8 @@ const missing = (target, now) => (target === null ? null : toAmount(Math.max(0, 
 
 class PricingService {
   /** What the cart and checkout show. Never refuses: it tells what is wrong. */
-  static async quote({ items, couponCode, address }, now = new Date()) {
-    const result = await assess({ items, couponCode, address }, now, quoteReads);
+  static async quote(request, now = new Date()) {
+    const result = await assess(request, now, quoteReads);
     const { delivery, totals } = result;
     const excluded = await readRows('categories', 'id, name', delivery?.excluded || []);
     return {
@@ -290,6 +282,7 @@ class PricingService {
         total_price: toAmount(line.totalCents)
       })),
       coupon: result.coupon ? { code: result.coupon.code } : null,
+      coupon_note: result.couponNote,
       // null until an address is known, and for orders that are picked up.
       delivery: delivery && {
         allowed: delivery.problem?.code !== 'delivery',
@@ -299,15 +292,15 @@ class PricingService {
         missing_for_minimum: missing(delivery.minimumCents, toCents(totals.subtotal - totals.discount_amount)),
         not_counted: [...excluded.values()].map((category) => category.name)
       },
-      taxes: [...result.taxes].sort(([a], [b]) => a - b).map(([rate, cents]) => ({ rate, amount: toAmount(Math.round(cents + 1e-7)) })),
+      taxes: [...result.taxes].map(([rate, cents]) => ({ rate, amount: toAmount(cents) })),
       problems: result.problems,
       totals
     };
   }
 
   /** For placing an order. Refuses with the first thing that is wrong. */
-  static async priceOrder({ items, couponCode, address }, now = new Date()) {
-    const { all, isPickup, coupon, totals, problems } = await assess({ items, couponCode, address }, now, orderReads);
+  static async priceOrder(request, now = new Date()) {
+    const { all, isPickup, coupon, totals, problems } = await assess(request, now, orderReads);
     if (problems.length) refuse(problems[0].message, problems[0].code);
     return {
       isPickup,
@@ -321,7 +314,9 @@ class PricingService {
         variant_name: line.variantName,
         unit_price: toAmount(line.unitCents),
         quantity: line.quantity,
-        total_price: toAmount(line.totalCents)
+        total_price: toAmount(line.totalCents),
+        tax_percent: line.taxRate,
+        vat_amount: toAmount(line.vatCents)
       }))
     };
   }

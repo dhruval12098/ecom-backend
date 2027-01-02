@@ -83,7 +83,8 @@ class SubcategoriesService {
         name: subcategoryData.name,
         slug: uniqueSlug,
         image_url: subcategoryData.imageUrl || null,
-        sort_order: subcategoryData.sortOrder || 0,
+        // Not sent by the form: the place in the menu stays as it is.
+        sort_order: subcategoryData.sortOrder ?? undefined,
         updated_at: new Date().toISOString()
       })
       .eq('id', id)

@@ -1,4 +1,5 @@
 const { createAdminClient } = require('../supabase/config/supabaseClient');
+const { readLink } = require('../utils/readText');
 
 class TrendsService {
   static _cache = { data: null, expiresAt: 0 };
@@ -56,7 +57,7 @@ class TrendsService {
         title: trendData.title,
         description: trendData.description || null,
         image_url: trendData.imageUrl || null,
-        link_url: trendData.linkUrl || null,
+        link_url: readLink(trendData.linkUrl),
         sort_order: trendData.sortOrder || 0
       })
       .select()
@@ -82,7 +83,7 @@ class TrendsService {
         title: trendData.title,
         description: trendData.description || null,
         image_url: trendData.imageUrl || null,
-        link_url: trendData.linkUrl || null,
+        link_url: readLink(trendData.linkUrl),
         sort_order: trendData.sortOrder || 0,
         updated_at: new Date().toISOString()
       })

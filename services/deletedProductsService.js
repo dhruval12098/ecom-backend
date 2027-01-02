@@ -9,10 +9,10 @@ const check = ({ data, error }) => {
 };
 
 /** Deletes a category or subcategory, unless it still has products. */
-const deleteWithoutProducts = async (table, id) => {
+const deleteWithoutProducts = async (table, id, content = 'products') => {
   const { error } = await createAdminClient().from(table).delete().eq('id', id);
   if (STILL_USED.includes(error?.code)) {
-    throw Object.assign(new Error('There are still products in it. Move or delete those products first, nothing was deleted.'), { status: 409 });
+    throw Object.assign(new Error(`There are still ${content} in it. Move or delete those ${content} first, nothing was deleted.`), { status: 409 });
   }
   if (error) throw new Error(`Database error: ${error.message}`);
 };

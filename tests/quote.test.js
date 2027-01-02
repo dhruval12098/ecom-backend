@@ -30,7 +30,7 @@ test('the overview and the placed order have the same sums', async () => {
 test('delivery is only known with an address; it tells what is missing', async () => {
   const unknown = await quote({ items: [rice(2)] });
   assert.equal(unknown.delivery, null);
-  assert.deepEqual([unknown.totals.shipping_fee, unknown.totals.total_amount], [0, 21.2]);
+  assert.deepEqual([unknown.totals.shipping_fee, unknown.totals.total_amount], [0, 20]);
 
   const near = await quote({ items: [rice(2)], address: { address_postal_code: '9000' } });
   assert.deepEqual(near.delivery, { allowed: true, free_from: 25, missing_for_free: 5, minimum: 5, missing_for_minimum: 0, not_counted: [] });

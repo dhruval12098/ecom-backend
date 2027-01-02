@@ -1,5 +1,9 @@
 const { createAdminClient } = require('../supabase/config/supabaseClient');
 
+const { readNumber } = require('../utils/readNumber');
+
+const readPrice = (payload) => readNumber(payload.price, 'The delivery price', { max: 10_000 });
+
 class ShippingRatesService {
   static async listRates(activeOnly = false) {
     const adminClient = createAdminClient();
@@ -21,7 +25,7 @@ class ShippingRatesService {
         type: payload.type,
         min_order: payload.min_order ?? null,
         max_order: payload.max_order ?? null,
-        price: payload.price,
+        price: readPrice(payload),
         zone: payload.zone ?? null,
         estimated_days: payload.estimated_days ?? null,
         active: payload.active ?? true
@@ -45,7 +49,7 @@ class ShippingRatesService {
         type: payload.type,
         min_order: payload.min_order ?? null,
         max_order: payload.max_order ?? null,
-        price: payload.price,
+        price: readPrice(payload),
         zone: payload.zone ?? null,
         estimated_days: payload.estimated_days ?? null,
         active: payload.active ?? true

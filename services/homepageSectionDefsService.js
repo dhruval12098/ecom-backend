@@ -1,4 +1,5 @@
 const { createAdminClient } = require('../supabase/config/supabaseClient');
+const { readLink } = require('../utils/readText');
 
 class HomepageSectionDefsService {
   static table() {
@@ -31,7 +32,7 @@ class HomepageSectionDefsService {
     const linkUrlRaw = payload.link_url ?? payload.linkUrl ?? null;
     const link_url = linkUrlRaw === null || linkUrlRaw === undefined || String(linkUrlRaw).trim() === ''
       ? null
-      : String(linkUrlRaw).trim();
+      : readLink(linkUrlRaw);
 
     const ctaLabelRaw = payload.cta_label ?? payload.ctaLabel ?? null;
     const cta_label = ctaLabelRaw === null || ctaLabelRaw === undefined || String(ctaLabelRaw).trim() === ''
@@ -84,13 +85,13 @@ class HomepageSectionDefsService {
 
   static async upsert(payload) {
     const row = HomepageSectionDefsService.normalizePayload(payload);
-    const adminClient = createAdminClient();
-    const { data, error } = await adminClient
-      .from(HomepageSectionDefsService.table())
-      .upsert(row, { onConflict: 'section_key' })
-      .select()
-      .single();
+    // A form that was open since before this field was sent keeps what is saved.
+    if (payload.card_size === undefined && payload.cardSize === undefined) delete row.card_size;
+    const table = createAdminClient().from(HomepageSectionDefsService.table());
+    // A new section never replaces one that has the same key.
+    const { data, error } = await (payload.is_new ? table.insert(row) : table.upsert(row, { onConflict: 'section_key' })).select().single();
 
+    if (error?.code === '23505') throw Object.assign(new Error(`There is already a section with the key "${row.section_key}".`), { status: 409 });
     if (error) {
       throw new Error(`Database error: ${error.message}`);
     }

@@ -1,5 +1,14 @@
 const { createAdminClient } = require('../supabase/config/supabaseClient');
 
+const { readNumber } = require('../utils/readNumber');
+
+const AMOUNT = { max: 10_000, isOptional: true };
+const readAmounts = (payload) => ({
+  conditional: readNumber(payload.conditional, 'Free delivery from', AMOUNT),
+  min_order_amount: readNumber(payload.min_order_amount, 'The minimum order', AMOUNT),
+  delivery_fee: readNumber(payload.delivery_fee, 'The delivery fee', AMOUNT)
+});
+
 function normalize(value) {
   return String(value || '').trim().toLowerCase();
 }
@@ -43,18 +52,6 @@ class DeliveryZonesService {
 
   static async createZone(payload) {
     const adminClient = createAdminClient();
-    const conditional =
-      payload.conditional !== undefined && payload.conditional !== null && payload.conditional !== ''
-        ? Number(payload.conditional)
-        : null;
-    const minOrderAmount =
-      payload.min_order_amount !== undefined && payload.min_order_amount !== null && payload.min_order_amount !== ''
-        ? Number(payload.min_order_amount)
-        : null;
-    const deliveryFee =
-      payload.delivery_fee !== undefined && payload.delivery_fee !== null && payload.delivery_fee !== ''
-        ? Number(payload.delivery_fee)
-        : null;
     const { data, error } = await adminClient
       .from('delivery_zones')
       .insert({
@@ -62,9 +59,7 @@ class DeliveryZonesService {
         city: payload.city || null,
         postal_code: payload.postal_code || null,
         phase_label: payload.phase_label || null,
-        conditional: Number.isFinite(conditional) ? conditional : null,
-        min_order_amount: Number.isFinite(minOrderAmount) ? minOrderAmount : null,
-        delivery_fee: Number.isFinite(deliveryFee) ? deliveryFee : null,
+        ...readAmounts(payload),
         active: payload.active ?? true
       })
       .select()
@@ -78,18 +73,6 @@ class DeliveryZonesService {
 
   static async updateZone(id, payload) {
     const adminClient = createAdminClient();
-    const conditional =
-      payload.conditional !== undefined && payload.conditional !== null && payload.conditional !== ''
-        ? Number(payload.conditional)
-        : null;
-    const minOrderAmount =
-      payload.min_order_amount !== undefined && payload.min_order_amount !== null && payload.min_order_amount !== ''
-        ? Number(payload.min_order_amount)
-        : null;
-    const deliveryFee =
-      payload.delivery_fee !== undefined && payload.delivery_fee !== null && payload.delivery_fee !== ''
-        ? Number(payload.delivery_fee)
-        : null;
     const { data, error } = await adminClient
       .from('delivery_zones')
       .update({
@@ -97,9 +80,7 @@ class DeliveryZonesService {
         city: payload.city || null,
         postal_code: payload.postal_code || null,
         phase_label: payload.phase_label || null,
-        conditional: Number.isFinite(conditional) ? conditional : null,
-        min_order_amount: Number.isFinite(minOrderAmount) ? minOrderAmount : null,
-        delivery_fee: Number.isFinite(deliveryFee) ? deliveryFee : null,
+        ...readAmounts(payload),
         active: payload.active ?? true
       })
       .eq('id', id)

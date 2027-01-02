@@ -1,4 +1,5 @@
 const { createAdminClient } = require('../supabase/config/supabaseClient');
+const { readText } = require('../utils/readText');
 
 class SupportService {
   static async getTickets({ status, userId, guestEmail } = {}) {
@@ -38,15 +39,15 @@ class SupportService {
       .from('support_tickets')
       .insert({
         user_id: payload.user_id || null,
-        user_name: payload.user_name || null,
-        user_email: payload.user_email || null,
-        guest_email: payload.guest_email || null,
-        guest_name: payload.guest_name || null,
-        subject: payload.subject || null,
-        message: payload.message,
+        user_name: readText(payload.user_name, 'The name', 200),
+        user_email: readText(payload.user_email, 'The email address', 254),
+        guest_email: readText(payload.guest_email, 'The email address', 254),
+        guest_name: readText(payload.guest_name, 'The name', 200),
+        subject: readText(payload.subject, 'The subject', 300),
+        message: readText(payload.message, 'The message', 5000),
         status: payload.status || 'open',
         priority: payload.priority || 'normal',
-        category: payload.category || null
+        category: readText(payload.category, 'The category', 100)
       })
       .select()
       .single();
@@ -109,7 +110,7 @@ class SupportService {
       .insert({
         ticket_id: payload.ticket_id,
         sender_role: payload.sender_role,
-        message: payload.message
+        message: readText(payload.message, 'The message', 5000)
       })
       .select()
       .single();

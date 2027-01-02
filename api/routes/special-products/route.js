@@ -1,7 +1,11 @@
 const express = require('express');
+const { readId } = require('../../../utils/readId');
 const { imageUpload } = require('../../../middleware/imageUpload');
 const { SpecialProductsService } = require('../../../services/specialProductsService');
 const router = express.Router();
+
+/** A switched off meal is seen by the admin only. */
+const isVisible = (req, meal) => Boolean(req.admin) || String(meal.status || 'active').toLowerCase() === 'active';
 
 // GET /api/special-products
 router.get('/', async (req, res) => {
@@ -16,7 +20,7 @@ router.get('/', async (req, res) => {
     });
     res.json({
       success: true,
-      data,
+      data: data.filter((meal) => isVisible(req, meal)),
       message: 'Special products fetched successfully'
     });
   } catch (error) {
@@ -80,7 +84,7 @@ router.post('/upload-main', imageUpload, async (req, res) => {
 // GET /api/special-products/:id
 router.get('/:id', async (req, res) => {
   try {
-    const id = parseInt(req.params.id);
+    const id = readId(req.params.id);
     if (isNaN(id)) {
       return res.status(400).json({
         success: false,
@@ -89,6 +93,7 @@ router.get('/:id', async (req, res) => {
       });
     }
     const data = await SpecialProductsService.getSpecialProductById(id);
+    if (!isVisible(req, data)) throw new Error('Special product not found');
     res.json({
       success: true,
       data,
@@ -113,7 +118,7 @@ router.get('/:id', async (req, res) => {
 // PUT /api/special-products/:id
 router.put('/:id', async (req, res) => {
   try {
-    const id = parseInt(req.params.id);
+    const id = readId(req.params.id);
     if (isNaN(id)) {
       return res.status(400).json({
         success: false,
@@ -146,7 +151,7 @@ router.put('/:id', async (req, res) => {
 // DELETE /api/special-products/:id
 router.delete('/:id', async (req, res) => {
   try {
-    const id = parseInt(req.params.id);
+    const id = readId(req.params.id);
     if (isNaN(id)) {
       return res.status(400).json({
         success: false,

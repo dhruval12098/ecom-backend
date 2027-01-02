@@ -34,6 +34,7 @@ const SPECIAL = [
   [/\/preview-links$/, 'Closed all private shop links', 'DELETE'],
   [/\/mark-paid-cod$/, 'Marked as paid'],
   [/\/orders\/\d+\/status$/, 'Changed status'],
+  [/\/orders\/\d+\/archive$/, 'Archived or put back'],
   [/\/send-email$/, 'Sent email'],
   [/\/upload(-main|-gallery)?$|^\/api\/storage\/?$/, 'Uploaded picture', 'POST'],
   [/\/deleted-products\/\d+\/restore$/, 'Restored product'],

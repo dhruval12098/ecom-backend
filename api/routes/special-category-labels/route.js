@@ -1,4 +1,5 @@
 const express = require('express');
+const { readId } = require('../../../utils/readId');
 const { SpecialCategoryLabelsService } = require('../../../services/specialCategoryLabelsService');
 const router = express.Router();
 
@@ -49,7 +50,7 @@ router.post('/', async (req, res) => {
 // PUT /api/special-category-labels/:id
 router.put('/:id', async (req, res) => {
   try {
-    const id = parseInt(req.params.id);
+    const id = readId(req.params.id);
     if (isNaN(id)) {
       return res.status(400).json({
         success: false,
@@ -82,7 +83,7 @@ router.put('/:id', async (req, res) => {
 // DELETE /api/special-category-labels/:id
 router.delete('/:id', async (req, res) => {
   try {
-    const id = parseInt(req.params.id);
+    const id = readId(req.params.id);
     if (isNaN(id)) {
       return res.status(400).json({
         success: false,

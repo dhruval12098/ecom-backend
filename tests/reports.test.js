@@ -32,13 +32,11 @@ test('an order just after midnight belongs to the new day', async () => {
   assert.equal((await report('from=2026-06-01&to=2026-07-31&status=delivered')).length, 0);
 });
 
-test('every item has the VAT rate it was sold with; a meal never takes the rate of a product with the same number', async () => {
-  await shop.sql('update products set tax_percent = 21 where id = 1');
-  await shop.sql('update store_settings set tax_rate = 12');
+test('every item has the VAT rate it was sold with, also when the product has another rate now', async () => {
   await shop.sql(`insert into orders (id, order_number, status, customer_name, customer_email, customer_phone, address_street, address_country, subtotal, total_amount)
       values (900, 'R-900', 'Delivered', 'A', 'a@mail.test', '+32', 'Street 1', 'Belgium', 10, 10);
-    insert into order_items (order_id, product_id, product_type, product_name, unit_price, quantity, total_price)
-    values (900, 1, 'normal', 'Rice', 1, 1, 1), (900, 1, 'special', 'Thali', 1, 1, 1), (900, 3, 'normal', 'Tea', 1, 1, 1)`);
+    insert into order_items (order_id, product_id, product_type, product_name, unit_price, quantity, total_price, tax_percent)
+    values (900, 1, 'normal', 'Rice', 1, 1, 1, 21), (900, 1, 'special', 'Thali', 1, 1, 1, 12), (900, 3, 'normal', 'Tea', 1, 1, 1, 12)`);
   const [order] = await report('status=delivered');
   assert.deepEqual(order.items.map((item) => Number(item.tax_percent)), [21, 12, 12]);
 });

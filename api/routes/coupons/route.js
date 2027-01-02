@@ -1,4 +1,5 @@
 const express = require('express');
+const { readId } = require('../../../utils/readId');
 const { CouponsService } = require('../../../services/couponsService');
 const router = express.Router();
 
@@ -23,7 +24,7 @@ router.get('/', async (req, res) => {
 // POST /api/coupons/validate - look up one code without exposing the full list
 router.post('/validate', async (req, res) => {
   try {
-    const data = await CouponsService.findByCode(req.body?.code);
+    const data = await CouponsService.describeCode(req.body?.code);
     if (!data) {
       return res.status(404).json({ success: false, error: 'Coupon not found', message: 'Coupon not found' });
     }
@@ -40,7 +41,7 @@ router.post('/validate', async (req, res) => {
 // GET /api/coupons/:id
 router.get('/:id', async (req, res) => {
   try {
-    const id = parseInt(req.params.id);
+    const id = readId(req.params.id);
     if (isNaN(id)) {
       return res.status(400).json({
         success: false,
@@ -92,7 +93,7 @@ router.post('/', async (req, res) => {
 // PUT /api/coupons/:id
 router.put('/:id', async (req, res) => {
   try {
-    const id = parseInt(req.params.id);
+    const id = readId(req.params.id);
     if (isNaN(id)) {
       return res.status(400).json({
         success: false,
@@ -126,7 +127,7 @@ router.put('/:id', async (req, res) => {
 // DELETE /api/coupons/:id
 router.delete('/:id', async (req, res) => {
   try {
-    const id = parseInt(req.params.id);
+    const id = readId(req.params.id);
     if (isNaN(id)) {
       return res.status(400).json({
         success: false,
@@ -141,7 +142,7 @@ router.delete('/:id', async (req, res) => {
       message: 'Coupon deleted successfully'
     });
   } catch (error) {
-    res.status(500).json({
+    res.status(error.status || 500).json({
       success: false,
       error: error.message || 'Internal server error',
       message: 'Failed to delete coupon'

@@ -24,12 +24,15 @@ const stop = async () => {
 const fill = async () => {
   await db.reset();
   gateway.reset();
-  await db.seed('store_settings', [{ id: 1, store_name: 'Shop', tax_rate: 6, excluded_free_shipping_category_ids: [2] }]);
+  await db.seed('store_settings', [{ id: 1, store_name: 'Shop', excluded_free_shipping_category_ids: [2] }]);
+  await db.seed('vat_rates', [
+    { id: 1, name: 'Food', percentage: 6, is_default: true }, { id: 2, name: 'Middle', percentage: 12 }, { id: 3, name: 'Normal', percentage: 21 }
+  ]);
   await db.seed('categories', [{ id: 1, name: 'Food', slug: 'food' }, { id: 2, name: 'Heavy', slug: 'heavy' }]);
   await db.seed('subcategories', [{ id: 1, category_id: 1, name: 'Rice', slug: 'rice' }, { id: 2, category_id: 2, name: 'Bags', slug: 'bags' }]);
   await db.seed('products', [
     { id: 1, subcategory_id: 1, name: 'Rice', slug: 'rice', price: 10, stock_quantity: 10, in_stock: true, weight: '1 kg' },
-    { id: 2, subcategory_id: 1, name: 'Saffron', slug: 'saffron', price: 80, stock_quantity: 1, in_stock: true, tax_percent: 21 },
+    { id: 2, subcategory_id: 1, name: 'Saffron', slug: 'saffron', price: 80, stock_quantity: 1, in_stock: true, vat_rate_id: 3 },
     { id: 3, subcategory_id: 1, name: 'Tea', slug: 'tea', price: 4, stock_quantity: 5, in_stock: true },
     { id: 4, subcategory_id: 2, name: 'Big bag', slug: 'big-bag', price: 30, stock_quantity: 5, in_stock: true },
     { id: 5, subcategory_id: 1, name: 'Gift', slug: 'gift', price: 3, stock_quantity: 5, in_stock: true, shipping_method: 'free' },
@@ -53,8 +56,8 @@ const fill = async () => {
   ]);
 };
 
-// Two bags of rice: 20.00 + 6% tax 1.20 + delivery 2.50 = 23.70
-const TOTAL = 23.7;
+// Two bags of rice: 20.00 (with 1.13 VAT in it) + delivery 2.50 = 22.50
+const TOTAL = 22.5;
 const body = (over = {}) => ({
   customer_name: 'Buyer', customer_email: 'buyer@mail.test', customer_phone: '+3212345',
   address_street: 'Street 1', address_city: 'Gent', address_postal_code: '9000', address_country: 'Belgium',

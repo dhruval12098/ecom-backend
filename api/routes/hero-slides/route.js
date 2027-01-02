@@ -1,4 +1,5 @@
 const express = require('express');
+const { readId } = require('../../../utils/readId');
 const { HeroService } = require('../../../services/heroService');
 const router = express.Router();
 
@@ -91,7 +92,7 @@ router.post('/', async (req, res) => {
 // GET /api/hero-slides/:id - Get slide by ID
 router.get('/:id', async (req, res) => {
   try {
-    const id = parseInt(req.params.id);
+    const id = readId(req.params.id);
     if (isNaN(id)) {
       return res.status(400).json({
         success: false,
@@ -127,7 +128,7 @@ router.get('/:id', async (req, res) => {
 // PUT /api/hero-slides/:id - Update slide
 router.put('/:id', async (req, res) => {
   try {
-    const id = parseInt(req.params.id);
+    const id = readId(req.params.id);
     if (isNaN(id)) {
       return res.status(400).json({
         success: false,
@@ -163,7 +164,7 @@ router.put('/:id', async (req, res) => {
 // DELETE /api/hero-slides/:id - Delete slide
 router.delete('/:id', async (req, res) => {
   try {
-    const id = parseInt(req.params.id);
+    const id = readId(req.params.id);
     if (isNaN(id)) {
       return res.status(400).json({
         success: false,

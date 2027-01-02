@@ -1,4 +1,5 @@
 const express = require('express');
+const { readId } = require('../../../utils/readId');
 const { imageUpload } = require('../../../middleware/imageUpload');
 const { ProductsService } = require('../../../services/productsService');
 const { ProductImagesService } = require('../../../services/productImagesService');
@@ -119,7 +120,7 @@ router.get('/slug/:slug', async (req, res) => {
 // GET /api/products/:id
 router.get('/:id', async (req, res) => {
   try {
-    const id = parseInt(req.params.id);
+    const id = readId(req.params.id);
     if (isNaN(id)) {
       return res.status(400).json({
         success: false,
@@ -190,7 +191,7 @@ router.post('/', async (req, res) => {
 // PUT /api/products/:id
 router.put('/:id', async (req, res) => {
   try {
-    const id = parseInt(req.params.id);
+    const id = readId(req.params.id);
     if (isNaN(id)) {
       return res.status(400).json({
         success: false,
@@ -223,7 +224,7 @@ router.put('/:id', async (req, res) => {
 // DELETE /api/products/:id
 router.delete('/:id', async (req, res) => {
   try {
-    const id = parseInt(req.params.id);
+    const id = readId(req.params.id);
     if (isNaN(id)) {
       return res.status(400).json({
         success: false,
@@ -310,7 +311,7 @@ router.post('/upload-gallery', imageUpload, async (req, res) => {
 // POST /api/products/:id/images
 router.post('/:id/images', async (req, res) => {
   try {
-    const id = parseInt(req.params.id);
+    const id = readId(req.params.id);
     if (isNaN(id)) {
       return res.status(400).json({
         success: false,
@@ -336,7 +337,7 @@ router.post('/:id/images', async (req, res) => {
 // PUT /api/products/:id/images
 router.put('/:id/images', async (req, res) => {
   try {
-    const id = parseInt(req.params.id);
+    const id = readId(req.params.id);
     if (isNaN(id)) {
       return res.status(400).json({
         success: false,
@@ -369,7 +370,7 @@ router.put('/:id/images', async (req, res) => {
 // GET /api/products/:id/variants
 router.get('/:id/variants', async (req, res) => {
   try {
-    const id = parseInt(req.params.id);
+    const id = readId(req.params.id);
     if (isNaN(id)) {
       return res.status(400).json({
         success: false,
@@ -377,6 +378,7 @@ router.get('/:id/variants', async (req, res) => {
         message: 'ID must be a number'
       });
     }
+    if (!req.admin) refuseDraft(req, await ProductsService.getProductById(id));
     const data = await ProductVariantsService.getByProduct(id);
     res.json({
       success: true,
@@ -384,7 +386,7 @@ router.get('/:id/variants', async (req, res) => {
       message: 'Variants fetched successfully'
     });
   } catch (error) {
-    res.status(500).json({
+    res.status(error.message === 'Product not found' ? 404 : 500).json({
       success: false,
       error: error.message || 'Internal server error',
       message: 'Failed to fetch variants'
@@ -395,7 +397,7 @@ router.get('/:id/variants', async (req, res) => {
 // POST /api/products/:id/variants
 router.post('/:id/variants', async (req, res) => {
   try {
-    const id = parseInt(req.params.id);
+    const id = readId(req.params.id);
     if (isNaN(id)) {
       return res.status(400).json({
         success: false,
@@ -421,7 +423,7 @@ router.post('/:id/variants', async (req, res) => {
 // PUT /api/products/variants/:variantId
 router.put('/variants/:variantId', async (req, res) => {
   try {
-    const id = parseInt(req.params.variantId);
+    const id = readId(req.params.variantId);
     if (isNaN(id)) {
       return res.status(400).json({
         success: false,
@@ -447,7 +449,7 @@ router.put('/variants/:variantId', async (req, res) => {
 // DELETE /api/products/variants/:variantId
 router.delete('/variants/:variantId', async (req, res) => {
   try {
-    const id = parseInt(req.params.variantId);
+    const id = readId(req.params.variantId);
     if (isNaN(id)) {
       return res.status(400).json({
         success: false,
@@ -472,7 +474,7 @@ router.delete('/variants/:variantId', async (req, res) => {
 // DELETE /api/products/images/:imageId
 router.delete('/images/:imageId', async (req, res) => {
   try {
-    const id = parseInt(req.params.imageId);
+    const id = readId(req.params.imageId);
     if (isNaN(id)) {
       return res.status(400).json({
         success: false,

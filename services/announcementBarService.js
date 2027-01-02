@@ -1,4 +1,5 @@
 const { createAdminClient } = require('../supabase/config/supabaseClient');
+const { readLink } = require('../utils/readText');
 
 const TABLE_NAME = 'announcement_bar';
 
@@ -28,7 +29,7 @@ class AnnouncementBarService {
     const record = {
       message: payload.message.trim(),
       link_text: payload.linkText || null,
-      link_url: payload.linkUrl || null,
+      link_url: readLink(payload.linkUrl),
       is_active: payload.isActive !== undefined ? Boolean(payload.isActive) : true,
       speed: Number.isFinite(Number(payload.speed)) ? Number(payload.speed) : 20,
       updated_at: new Date().toISOString()

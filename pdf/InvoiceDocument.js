@@ -1,3 +1,5 @@
+const { vatOfOrder } = require('../utils/vat');
+
 const styles = {
   page: {
     fontFamily: 'Helvetica',
@@ -319,12 +321,14 @@ function createInvoiceDocument({ React, renderer, order, items, payment, setting
               React.createElement(Text, { style: reactPdfStyles.muted }, 'Shipping'),
               React.createElement(Text, null, formatCurrency(order.shipping_fee, currency))
             ),
-            React.createElement(
-              View,
-              { style: reactPdfStyles.summaryRow },
-              React.createElement(Text, { style: reactPdfStyles.muted }, 'Tax'),
-              React.createElement(Text, null, formatCurrency(order.tax_amount, currency))
-            ),
+            order.prices_include_vat
+              ? null
+              : React.createElement(
+                  View,
+                  { style: reactPdfStyles.summaryRow },
+                  React.createElement(Text, { style: reactPdfStyles.muted }, 'Tax'),
+                  React.createElement(Text, null, formatCurrency(order.tax_amount, currency))
+                ),
             order.discount_amount
               ? React.createElement(
                   View,
@@ -338,6 +342,14 @@ function createInvoiceDocument({ React, renderer, order, items, payment, setting
               { style: [reactPdfStyles.summaryRow, reactPdfStyles.totalRow] },
               React.createElement(Text, { style: reactPdfStyles.strong }, 'Total Due'),
               React.createElement(Text, { style: reactPdfStyles.strong }, formatCurrency(order.total_amount, currency))
+            ),
+            ...vatOfOrder(order, items).map(({ rate, vat, net }) =>
+              React.createElement(
+                View,
+                { key: rate, style: reactPdfStyles.summaryRow },
+                React.createElement(Text, { style: reactPdfStyles.muted }, `Incl. ${rate}% VAT (on ${formatCurrency(net, currency)})`),
+                React.createElement(Text, null, formatCurrency(vat, currency))
+              )
             )
           )
         ),

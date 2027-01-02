@@ -1,6 +1,7 @@
 // Import Supabase client
 const { supabase, createAdminClient } = require('../supabase/config/supabaseClient');
 const { MediaService } = require('./mediaService');
+const { readLink } = require('../utils/readText');
 
 class HeroService {
   static _cache = { data: null, expiresAt: 0 };
@@ -59,7 +60,7 @@ class HeroService {
       .insert({
         image_url: slideData.imageUrl,
         mobile_image_url: slideData.mobileImageUrl || null,
-        button_link: slideData.buttonLink || slideData.linkUrl || null
+        button_link: readLink(slideData.buttonLink || slideData.linkUrl)
       })
       .select()
       .single();
@@ -85,7 +86,7 @@ class HeroService {
       .update({
         image_url: updateData.imageUrl,
         mobile_image_url: updateData.mobileImageUrl || null,
-        button_link: updateData.buttonLink || updateData.linkUrl || null
+        button_link: readLink(updateData.buttonLink || updateData.linkUrl)
       })
       .eq('id', id)
       .select()

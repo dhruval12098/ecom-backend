@@ -246,26 +246,17 @@ class OrderPaymentsService {
 
   // Gives stock and coupons back for card orders nobody paid. Paid and cash orders are never touched.
   static async expireUnpaid({ limit = 20 } = {}) {
-    const db = createAdminClient();
     const closedBefore = new Date(Date.now() - GRACE_MINUTES * MINUTE).toISOString();
     const placedBefore = new Date(Date.now() - (SESSION_MINUTES + GRACE_MINUTES) * MINUTE).toISOString();
-    const { data: orders, error } = await db.from('orders').select('id')
-      .ilike('status', 'pending').lte('created_at', placedBefore).order('id', { ascending: true }).limit(500);
-    if (error) throw fromDatabase(error);
-    if (!orders.length) return { expired: 0 };
-    const { data: payments, error: paymentsError } = await db.from('payments').select('*')
-      .in('order_id', orders.map((order) => order.id)).in('status', ['Pending', ...OPEN_PAYMENT]).ilike('method', 'worldline%').order('id', { ascending: true });
-    if (paymentsError) throw fromDatabase(paymentsError);
-
-    const due = payments.filter((p) => !p.checkout_expires_at || new Date(p.checkout_expires_at) <= new Date(closedBefore)).slice(0, limit);
-    const results = await Promise.allSettled(due.map(async (row) => {
-      const loaded = await loadOrder(row.order_id);
+    const due = await callDatabase('unpaid_card_order_ids', { p_closed_before: closedBefore, p_placed_before: placedBefore, p_limit: limit });
+    const results = await Promise.allSettled(due.map(async (orderId) => {
+      const loaded = await loadOrder(orderId);
       const found = await findPayment(loaded.payment);
       const { result, details = {} } = await readResult(loaded, found);
       // A bank that is still deciding is not "unpaid".
       if (result === 'pending' && found.payment) return false;
       await callDatabase('apply_payment_result', {
-        p_order_id: row.order_id, p_result: ['pending', 'failed'].includes(result) ? 'expired' : result, p_details: details
+        p_order_id: orderId, p_result: ['pending', 'failed'].includes(result) ? 'expired' : result, p_details: details
       });
       return ['pending', 'failed'].includes(result);
     }));

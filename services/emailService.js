@@ -281,6 +281,20 @@ class EmailService extends EmailTexts {
     return { sent: true };
   }
 
+  static async sendWelcomeCode({ email, leaveUrl, ...text }) {
+    const settings = await EmailService.getSmtpSettings();
+    const transport = EmailService.buildTransport(settings);
+    if (!transport) return { skipped: true, reason: 'SMTP not configured' };
+    await transport.sendMail({
+      from: { name: settings.store_name || 'Store', address: settings.smtp_email },
+      to: email,
+      subject: `Your ${text.offer.discount} welcome discount`,
+      html: EmailService.buildWelcomeCodeEmail({ ...text, leaveUrl, settings }),
+      ...(settings.support_email ? { replyTo: settings.support_email } : {})
+    });
+    return { sent: true };
+  }
+
   static async sendGuestOrdersOtp({ email, code }) {
       const settings = await EmailService.getSmtpSettings();
       const transport = EmailService.buildTransport(settings);

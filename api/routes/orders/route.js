@@ -1,5 +1,6 @@
 const express = require('express');
-const { OrdersService } = require('../../../services/ordersService');
+const { readId } = require('../../../utils/readId');
+const { OrdersService, callDatabase } = require('../../../services/ordersService');
 const { EmailQueueService } = require('../../../services/emailQueueService');
 const { EmailService } = require('../../../services/emailService');
 const { MonitorService } = require('../../../services/monitorService');
@@ -8,6 +9,8 @@ const { clearOldCounts } = require('../../../middleware/rateLimit');
 const { signOrderToken } = require('../../../middleware/auth');
 const { PricingService } = require('../../../services/pricingService');
 const { OrderPaymentsService } = require('../../../services/orderPaymentsService');
+const { PreviewLinksService } = require('../../../services/previewLinksService');
+const { WelcomeService } = require('../../../services/welcomeService');
 const { sendError } = require('../../../utils/shopError');
 
 const router = express.Router();
@@ -26,7 +29,8 @@ router.get('/', async (req, res) => {
         pageSize: Math.min(100, Math.max(1, Math.trunc(Number(req.query.pageSize)) || 10)),
         search: String(req.query.search || '').trim().slice(0, 100),
         status: String(req.query.status || '').trim(),
-        cashOnly: req.query.method === 'cod'
+        cashOnly: req.query.method === 'cod',
+        isArchived: req.query.archived === '1'
       });
       return res.json({ success: true, data: orders, total, message: 'Orders fetched successfully' });
     }
@@ -68,7 +72,7 @@ router.get('/new-count', async (req, res) => {
 // GET /api/orders/:id
 router.get('/:id', async (req, res) => {
   try {
-    const id = parseInt(req.params.id);
+    const id = readId(req.params.id);
     if (isNaN(id)) {
       return res.status(400).json({
         success: false,
@@ -105,7 +109,7 @@ router.get('/:id', async (req, res) => {
 // GET /api/orders/:id/invoice
 router.get('/:id/invoice', async (req, res) => {
   try {
-    const id = parseInt(req.params.id);
+    const id = readId(req.params.id);
     if (isNaN(id)) {
       return res.status(400).json({
         success: false,
@@ -146,12 +150,14 @@ router.get('/:id/invoice', async (req, res) => {
 // What this cart costs now, and everything that would stop the order.
 router.post('/quote', async (req, res) => {
   try {
-    const { items, coupon_code: couponCode, address } = req.body || {};
+    const { items, coupon_code: couponCode, address, customer_email: email } = req.body || {};
     const hasPlace = address && ['address_postal_code', 'address_city'].some((field) => String(address[field] || '').trim());
     const data = await PricingService.quote({
       items,
       couponCode: String(couponCode || '').trim(),
-      address: hasPlace ? address : null
+      address: hasPlace ? address : null,
+      // Only to check a discount code that is for one person or a first order.
+      email: String(email || '').trim().slice(0, 254)
     });
     res.setHeader('Cache-Control', 'no-store');
     res.json({ success: true, data });
@@ -165,7 +171,11 @@ router.post('/quote', async (req, res) => {
 router.post('/', async (req, res) => {
   try {
     const customer = req.admin ? null : await loadCustomer(req);
-    const data = await OrderPaymentsService.placeOrder(req.body, { customerId: customer?.id });
+    const data = await OrderPaymentsService.placeOrder(req.body, {
+      customerId: customer?.id,
+      // The owner, who looks at the closed shop through a private link, can try a whole order.
+      mayOrderWhenClosed: async () => Boolean(req.admin) || PreviewLinksService.isValid(String(req.headers['x-preview-pass'] || ''))
+    });
     res.status(201).json({
       success: true,
       data: { ...data, access_token: signOrderToken(data.order.id) },
@@ -179,7 +189,7 @@ router.post('/', async (req, res) => {
 // POST /api/orders/:id/status
 router.post('/:id/status', async (req, res) => {
   try {
-    const id = parseInt(req.params.id);
+    const id = readId(req.params.id);
     if (isNaN(id)) {
       return res.status(400).json({
         success: false,
@@ -210,7 +220,9 @@ router.post('/:id/status', async (req, res) => {
 async function runScheduledWork({ limitValue }) {
   const jobs = {
     'send order emails': () => EmailQueueService.process(limitValue),
+    'send welcome codes': () => WelcomeService.sendWaiting(),
     'release unpaid orders': () => OrderPaymentsService.expireUnpaid(),
+    'cancel old cash orders': () => callDatabase('cancel_old_cash_orders', {}),
     'clear old request counts': clearOldCounts,
     'clear old logs': () => MonitorService.cleanUp()
   };
@@ -221,7 +233,7 @@ async function runScheduledWork({ limitValue }) {
   }
   await MonitorService.mailProblems((problems) => EmailService.sendProblems(problems))
     .catch((error) => console.error('Could not mail the problems:', error.message));
-  const [emails, unpaid] = results;
+  const [emails, , unpaid] = results;
   if (emails.reason) throw emails.reason;
   return { ...emails.value, expired_orders: unpaid.value?.expired ?? null };
 }
@@ -271,7 +283,7 @@ router.get('/email-queue/process', async (req, res) => {
 // POST /api/orders/:id/send-email
 router.post('/:id/send-email', async (req, res) => {
   try {
-    const id = parseInt(req.params.id);
+    const id = readId(req.params.id);
     if (isNaN(id)) {
       return res.status(400).json({
         success: false,
@@ -308,25 +320,13 @@ router.post('/:id/send-email', async (req, res) => {
   }
 });
 
-// DELETE /api/orders/:id (COD only)
-router.delete('/:id', async (req, res) => {
+// POST /api/orders/:id/archive { archived: true | false } (owner). Orders are never deleted.
+router.post('/:id(\\d+)/archive', async (req, res) => {
   try {
-    const id = parseInt(req.params.id);
-    if (isNaN(id)) {
-      return res.status(400).json({
-        success: false,
-        error: 'Invalid ID format',
-        message: 'ID must be a number'
-      });
-    }
-    const result = await OrdersService.deleteCodOrder(id);
-    res.json({
-      success: true,
-      data: result,
-      message: 'Order deleted successfully'
-    });
+    const data = await OrdersService.setArchived(Number(req.params.id), req.body?.archived !== false, req.admin.email);
+    res.json({ success: true, data });
   } catch (error) {
-    sendError(res, error, 'Failed to delete order');
+    sendError(res, error, 'Failed to archive order');
   }
 });
 
