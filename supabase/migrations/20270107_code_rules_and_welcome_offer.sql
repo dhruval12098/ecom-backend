@@ -77,9 +77,10 @@ declare
   most integer;
 begin
   select * into c from coupons where id = p_coupon_id;
-  if c.is_personal then
-    select * into own from coupon_codes where coupon_id = c.id and code = upper(trim(p_code));
-    if not found then return 'This code is personal. Please use the code from your email.'; end if;
+  -- The welcome offer can also give out personal copies of a code for everyone. Then both work, each in its own way.
+  select * into own from coupon_codes where coupon_id = c.id and code = upper(trim(p_code));
+  if c.is_personal or own.id is not null then
+    if own.id is null then return 'This code is personal. Please use the code from your email.'; end if;
     if own.email <> person then return 'This code belongs to another email address. Please use the address that received it.'; end if;
     if own.expires_at <= now() then return 'Coupon expired'; end if;
   end if;
@@ -88,9 +89,11 @@ begin
   ) then
     return 'This code is only for your first order.';
   end if;
-  most := coalesce(c.uses_per_email, case when c.is_personal then 1 end);
+  most := coalesce(c.uses_per_email, case when own.id is not null then 1 end);
   if most is not null and most <= (
     select count(*) from orders where coupon_id = c.id and lower(customer_email) = person and lower(status) not in ('cancelled', 'refunded')
+      -- Without a number on the code itself, only the personal copy is counted.
+      and (c.uses_per_email is not null or upper(coupon_code) = own.code)
   ) then
     return 'You have already used this code.';
   end if;
@@ -172,7 +175,7 @@ begin
   end if;
 
   select coupons.* into c from welcome_offer w join coupons on coupons.id = w.coupon_id
-  where w.id = 1 and w.is_active and coupons.is_personal and coupons.status = 'active'
+  where w.id = 1 and w.is_active and coupons.status = 'active'
     and (coupons.starts_at is null or coupons.starts_at <= now())
     and (coupons.expiry_date is null or coupons.expiry_date > now())
     and (coupons.usage_limit is null or coupons.used_count < coupons.usage_limit);
@@ -205,6 +208,16 @@ returns jsonb language sql stable set search_path = public as $$
     'people', coalesce((select jsonb_agg(to_jsonb(page) order by joined_at desc, email) from page), '[]'::jsonb))
 $$;
 
+-- For the admin: how the offer does, in three numbers.
+create or replace function public.welcome_totals()
+returns jsonb language sql stable set search_path = public as $$
+  select jsonb_build_object(
+    'subscribers', (select count(*) from newsletter_subscribers),
+    'codes', (select count(*) from coupon_codes),
+    'used', (select count(*) from coupon_codes k where exists (
+      select 1 from orders o where o.coupon_id = k.coupon_id and upper(o.coupon_code) = k.code and lower(o.status) not in ('cancelled', 'refunded'))))
+$$;
+
 -- As before, plus the newsletter and the personal codes.
 create or replace function public.forget_customer(p_customer_id bigint)
 returns void language plpgsql set search_path = public as $$
@@ -227,8 +240,8 @@ begin
 end $$;
 
 revoke all on function public.coupon_person_problem(bigint, text, text, bigint), public.join_welcome(text, text, boolean, text),
-  public.welcome_people(text, boolean, integer, integer) from public, anon, authenticated;
+  public.welcome_people(text, boolean, integer, integer), public.welcome_totals() from public, anon, authenticated;
 grant execute on function public.coupon_person_problem(bigint, text, text, bigint), public.join_welcome(text, text, boolean, text),
-  public.welcome_people(text, boolean, integer, integer) to service_role;
+  public.welcome_people(text, boolean, integer, integer), public.welcome_totals() to service_role;
 
 commit;

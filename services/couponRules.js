@@ -56,6 +56,7 @@ const describeCoupon = (coupon) => {
   const conditions = [
     coupon.min_subtotal && `For orders from ${euro(toCents(coupon.min_subtotal))}`,
     coupon.valid_days && `Valid for ${coupon.valid_days} day${coupon.valid_days === 1 ? '' : 's'}`,
+    coupon.expiry_date && !coupon.valid_days && `Valid until ${new Date(coupon.expiry_date).toLocaleDateString('en-GB', { day: 'numeric', month: 'long', year: 'numeric', timeZone: 'Europe/Brussels' })}`,
     isOff(coupon.for_products) && 'For meals only',
     isOff(coupon.for_meals) && 'Not for meals',
     isOff(coupon.for_deals) && 'Not for Tulsi Deals products',

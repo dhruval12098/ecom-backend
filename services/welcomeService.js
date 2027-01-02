@@ -27,8 +27,11 @@ const readOffer = async () => check(await from('welcome_offer').select('*').eq('
 const readCoupon = async (id) => (id ? check(await from('coupons').select('*').eq('id', id).maybeSingle()) : null);
 
 const isRunning = (coupon, now = new Date()) =>
-  Boolean(coupon?.is_personal) && coupon.status === 'active' && !(new Date(coupon.starts_at ?? 0) > now) &&
+  coupon?.status === 'active' && !(new Date(coupon.starts_at ?? 0) > now) &&
   !(coupon.expiry_date && new Date(coupon.expiry_date) <= now) && !(coupon.usage_limit && coupon.used_count >= coupon.usage_limit);
+
+/** Also a coupon that starts later may be chosen. */
+const canStillRun = (coupon) => isRunning({ ...coupon, starts_at: null });
 
 class WelcomeService {
   /** For the pop-up in the shop. null: no offer now. */
@@ -41,16 +44,19 @@ class WelcomeService {
 
   static async getOffer() {
     const offer = (await readOffer()) ?? { id: 1, is_active: false, coupon_id: null, title: 'Welcome to Tulsi', message: null };
-    return { ...offer, is_running: Boolean(offer.is_active) && isRunning(await readCoupon(offer.coupon_id)) };
+    const [coupon, totals] = await Promise.all([readCoupon(offer.coupon_id), createAdminClient().rpc('welcome_totals').then(check)]);
+    // `shown`: the discount and the conditions, in the words of the shop, for the example in the admin.
+    return { ...offer, is_running: Boolean(offer.is_active) && isRunning(coupon), shown: coupon && describeCoupon(coupon), totals };
   }
 
+  /** Any coupon can be used. Each customer gets a personal copy of it, and the coupon itself keeps working as it did. */
   static async saveOffer({ is_active: isActive, coupon_id: couponId, title, message } = {}) {
     if (typeof isActive !== 'boolean') throw wrong('Choose if the pop-up is on or off');
     const id = readNumber(couponId, 'The code', { min: 1, max: Number.MAX_SAFE_INTEGER, isWhole: true, isOptional: true });
     const coupon = await readCoupon(id);
     if (id && !coupon) throw wrong('This code no longer exists. Choose another one.');
-    if (coupon && !coupon.is_personal) throw wrong('Choose a code with "Personal codes" on, so that every customer gets their own.');
     if (isActive && !coupon) throw wrong('Choose a code before you switch the pop-up on');
+    if (coupon && coupon.id !== (await readOffer())?.coupon_id && !canStillRun(coupon)) throw wrong('This coupon is switched off, expired or used up. Choose another one.');
     const row = { id: 1, is_active: isActive, coupon_id: id, title: readText(title, 'The title', 80), message: readText(message, 'The text', 300), updated_at: new Date().toISOString() };
     if (!row.title) throw wrong('Fill in a title');
     check(await from('welcome_offer').upsert(row));

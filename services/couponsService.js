@@ -96,7 +96,7 @@ class CouponsService {
     if (coupon) return coupon;
     const own = await read(db.from('coupon_codes').select('coupon_id, code, expires_at').eq('code', code.toUpperCase()));
     const rules = own && await read(coupons().eq('id', own.coupon_id));
-    return rules && { ...rules, code: own.code, expiry_date: own.expires_at };
+    return rules && { ...rules, code: own.code, expiry_date: own.expires_at, is_copy: true };
   }
 
   /** What anyone may see of a code. */
@@ -107,7 +107,7 @@ class CouponsService {
 
   /** Why this person cannot use it, or null. Without an email address this is checked when the order is placed. */
   static async personProblem(coupon, email, customerId = null) {
-    if (!email || !(coupon.is_personal || coupon.first_order_only || coupon.uses_per_email)) return null;
+    if (!email || !(coupon.is_personal || coupon.is_copy || coupon.first_order_only || coupon.uses_per_email)) return null;
     const { data, error } = await createAdminClient().rpc('coupon_person_problem', {
       p_coupon_id: coupon.id, p_code: coupon.code, p_email: email, p_customer_id: customerId
     });
@@ -147,19 +147,11 @@ class CouponsService {
     const row = readCoupon(payload);
     const existing = await CouponsService.getCouponById(id);
     checkTogether({ ...existing, ...row });
-    if (row.is_personal === false && existing.is_personal) await CouponsService.checkNotWelcome(id);
     const { data, error } = await createAdminClient().from('coupons')
       .update({ ...row, updated_at: new Date().toISOString() }).eq('id', id).select().single();
     if (error) throw notSaved(error);
     if (!data) throw new Error('Coupon not found');
     return data;
-  }
-
-  /** The pop-up can only give out personal codes. */
-  static async checkNotWelcome(id) {
-    const { data, error } = await createAdminClient().from('welcome_offer').select('id').eq('coupon_id', id).maybeSingle();
-    if (error) throw new Error(`Database error: ${error.message}`);
-    if (data) throw wrong('The welcome offer uses this code, so it must stay personal. Choose another code there first.');
   }
 
   static async deleteCoupon(id) {

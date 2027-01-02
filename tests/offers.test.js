@@ -280,13 +280,32 @@ describe('the welcome offer', () => {
     for (const [method, url] of [['GET', '/api/newsletter'], ['POST', '/api/newsletter/remove'], ['GET', '/api/welcome-offer'], ['PUT', '/api/welcome-offer']]) assert.equal((await api(method, url)).status, 401);
   });
 
-  test('the offer cannot use a code for everyone, and its code cannot be deleted or made public', async () => {
-    assert.equal((await admin('PUT', '/api/welcome-offer', { is_active: true, coupon_id: 1, title: 'x' })).status, 400);
+  test('the offer needs a code that works, and its code cannot be deleted', async () => {
+    await sql("insert into coupons (id, code, discount_type, discount_value, expiry_date, status) values (901, 'PASTONE', 'fixed', 2, '2020-01-01', 'active'), (902, 'OFFONE', 'fixed', 2, '2099-01-01', 'inactive')");
+    for (const id of [901, 902, 903]) assert.equal((await admin('PUT', '/api/welcome-offer', { is_active: true, coupon_id: id, title: 'x' })).status, 400);
     assert.equal((await admin('PUT', '/api/welcome-offer', { is_active: true, coupon_id: null, title: 'x' })).status, 400);
     const id = await open();
     const gone = await admin('DELETE', `/api/coupons/${id}`);
     assert.match(gone.json.error, /welcome offer uses this code/);
-    assert.equal((await admin('PUT', `/api/coupons/${id}`, { code: 'HELLO', discountType: 'percentage', discountValue: 5, expiryDate: '2099-01-01', validDays: null, isPersonal: false })).status, 400);
+  });
+
+  test('an existing code for everyone: each customer gets a personal copy, and the code itself stays as it was', async () => {
+    const id = await open({ code: 'SAVE', isPersonal: false, validDays: null, expiryDate: '2099-01-31T12:00:00Z', firstOrderOnly: false });
+    const { shown, totals, is_running: isRunning } = (await admin('GET', '/api/welcome-offer')).json.data;
+    assert.deepEqual([isRunning, shown.discount, shown.is_first_order, totals], [true, '5%', false, { subscribers: 0, codes: 0, used: 0 }]);
+    assert.ok(shown.conditions.includes('Valid until 31 January 2099'));
+    await join('asha@mail.test');
+    const [own] = await codes();
+    assert.match(own.code, /^SAVE-[A-Z2-9]{8}$/);
+    const use = (email, code) => post({ items: [bag], coupon_code: code, customer_email: email, total_amount: 31, ...cash });
+    const refused = await use('other@mail.test', own.code);
+    assert.deepEqual([refused.status, /another email address/.test(refused.text)], [400, true]);
+    const first = await use('asha@mail.test', own.code);
+    assert.equal(first.status, 201, first.text);
+    assert.equal((await use('asha@mail.test', own.code)).status, 400, 'the copy works once');
+    for (const email of ['asha@mail.test', 'other@mail.test', 'other@mail.test']) assert.equal((await use(email, 'SAVE')).status, 201, 'the code for everyone has no limit');
+    assert.equal(await used(id), 4);
+    assert.deepEqual((await admin('GET', '/api/welcome-offer')).json.data.totals, { subscribers: 1, codes: 1, used: 1 });
   });
 
   for (const email of ['', 'x', 'a b@mail.test', `${'a'.repeat(260)}@mail.test`, { a: 1 }, ['a@mail.test', 'b@mail.test']]) {
